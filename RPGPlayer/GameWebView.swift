@@ -169,11 +169,19 @@ struct GameWebView: UIViewRepresentable {
                     (document.activeElement || document.body || document).dispatchEvent(event);
                 }
                 window.rpgPress = function(key) {
-                    var spec = keyCodes[key]; if (!spec) return;
-                    if(keyTimers[key]) {clearTimeout(keyTimers[key]);emitKey('keyup',spec);}
-                    emitKey('keydown',spec);
-                    log('Keyboard event '+spec[1]+' scene='+ (window.SceneManager && SceneManager._scene && SceneManager._scene.constructor.name));
-                    keyTimers[key]=setTimeout(function(){emitKey('keyup',spec);delete keyTimers[key];},180);
+                    var spec = keyCodes[key]; if (!spec || !window.Input) return;
+                    var scene = window.SceneManager && SceneManager._scene;
+                    log('Direct input '+key+' scene='+ (scene && scene.constructor.name));
+                    if(keyTimers[key]) clearTimeout(keyTimers[key]);
+                    Input._currentState[key]=true;
+                    Input._latestButton=key;
+                    Input._pressedTime=0;
+                    keyTimers[key]=setTimeout(function(){
+                        Input._currentState[key]=false;
+                        if(Input._latestButton===key) Input._latestButton=null;
+                        delete keyTimers[key];
+                    },350);
+                    log('Input state '+JSON.stringify(Input._currentState)+' lock='+!!(window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput));
                 };
                 window.rpgType = function(text) {
                     var scene = window.SceneManager && SceneManager._scene;
