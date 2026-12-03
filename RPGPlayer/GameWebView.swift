@@ -161,51 +161,32 @@ struct GameWebView: UIViewRepresentable {
                 }
                 document.addEventListener('touchstart', unlockAudio, true);
                 document.addEventListener('click', unlockAudio, true);
-                function controls() {
-                    if (!document.body || document.getElementById('ios-controls')) return;
-                    var bar = document.createElement('div');
-                    bar.id = 'ios-controls';
-                    bar.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483646;';
-                    var left = document.createElement('div'), right = document.createElement('div');
-                    left.style.cssText = 'position:absolute;left:12px;bottom:12px;display:grid;grid-template-columns:repeat(3,44px);gap:3px;';
-                    right.style.cssText = 'position:absolute;right:12px;bottom:12px;display:flex;gap:8px;';
-                    function button(parent, label, key, position) {
-                        var el = document.createElement('button');
-                        el.textContent = label;
-                        el.style.cssText = 'pointer-events:auto;background:rgba(0,0,0,.65);color:#e8c46c;border:1px solid #e8c46c;border-radius:10px;min-width:44px;min-height:44px;font:bold 16px sans-serif;touch-action:none;user-select:none;' + (position || '');
-                        var started = 0, timer;
-                        function down(e) {
-                            e.preventDefault(); e.stopPropagation(); unlockAudio();
-                            if (!window.Input || !Input._currentState) return;
-                            clearTimeout(timer); started = Date.now();
-                            Input._currentState[key] = true;
-                            if (el.setPointerCapture) el.setPointerCapture(e.pointerId);
+                var inputQueue = [];
+                window.rpgPress = function(key) {
+                    if (!window.Input || !Input._currentState) return;
+                    inputQueue.push(key);
+                    log('Native input '+key);
+                };
+                function installInput() {
+                    if (!window.Input || Input._nativePulse) return;
+                    var update = Input.update;
+                    var active = null;
+                    Input.update = function() {
+                        if (active) {
+                            this._currentState[active] = false;
+                            active = null;
+                        } else if (inputQueue.length) {
+                            active = inputQueue.shift();
+                            this._currentState[active] = true;
                         }
-                        function up(e) {
-                            e.preventDefault(); e.stopPropagation();
-                            clearTimeout(timer);
-                            timer = setTimeout(function() {
-                                if (window.Input && Input._currentState) Input._currentState[key] = false;
-                            }, Math.max(0, 100 - (Date.now() - started)));
-                        }
-                        el.addEventListener('pointerdown', down);
-                        el.addEventListener('pointerup', up);
-                        el.addEventListener('pointercancel', up);
-                        el.addEventListener('touchstart', function(e){e.stopPropagation();}, {passive:true});
-                        el.addEventListener('touchend', function(e){e.stopPropagation();}, {passive:true});
-                        parent.appendChild(el);
-                    }
-                    button(left,'▲','up','grid-column:2;grid-row:1;');
-                    button(left,'◀','left','grid-column:1;grid-row:2;');
-                    button(left,'▼','down','grid-column:2;grid-row:2;');
-                    button(left,'▶','right','grid-column:3;grid-row:2;');
-                    button(right,'Back','escape');
-                    button(right,'OK','ok');
-                    bar.appendChild(left); bar.appendChild(right);
-                    document.body.appendChild(bar);
-                    window.addEventListener('blur', function(){if(window.Input) Input.clear();});
+                        return update.apply(this, arguments);
+                    };
+                    Input._nativePulse = true;
+                    Input.clear();
                 }
-                document.addEventListener('DOMContentLoaded', function(){ viewport(); controls(); });
+                window.addEventListener('load', installInput, true);
+                setInterval(installInput, 250);
+                document.addEventListener('DOMContentLoaded', viewport);
                 window.addEventListener('resize', install);
                 window.addEventListener('orientationchange', function() { setTimeout(install, 300); });
                 setInterval(install, 500);
@@ -231,6 +212,7 @@ struct GameWebView: UIViewRepresentable {
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.openDiagnostics), name: Notification.Name("RPGCollectDiagnostics"), object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.copyDiagnostics), name: Notification.Name("RPGCopyDiagnostics"), object: nil)
 
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.gameInput(_:)), name: Notification.Name("RPGGameInput"), object: nil)
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
@@ -404,6 +386,11 @@ struct GameWebView: UIViewRepresentable {
 
         let server = HttpServer()
         weak var webView: WKWebView?
+
+        @objc func gameInput(_ notification: Notification) {
+            guard let key = notification.object as? String, ["up","down","left","right","ok","escape"].contains(key) else { return }
+            webView?.evaluateJavaScript("window.rpgPress && window.rpgPress('" + key + "')", completionHandler: nil)
+        }
 
         @objc func copyDiagnostics() {
             webView?.evaluateJavaScript("(window.rpgDiagnosticLogs || []).join(String.fromCharCode(10))") { result, error in
