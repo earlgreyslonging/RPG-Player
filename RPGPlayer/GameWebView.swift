@@ -171,6 +171,20 @@ struct GameWebView: UIViewRepresentable {
                 window.rpgPress = function(key) {
                     var spec = keyCodes[key]; if (!spec || !window.Input) return;
                     var scene = window.SceneManager && SceneManager._scene;
+                    var choice = scene && scene._messageWindow && scene._messageWindow._choiceWindow;
+                    if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
+                        choice = scene._windowLayer.children.find(function(w){return w instanceof Window_ChoiceList && w.active;});
+                    }
+                    if (choice && choice.active && choice.isOpen() && choice._picturesChoices && choice._picturesChoices.length) {
+                        var methods = {ok:'processOk',escape:'processCancel',up:'cursorUp',down:'cursorDown',left:'cursorLeft',right:'cursorRight'};
+                        var method = methods[key];
+                        if (method && typeof choice[method] === 'function') {
+                            if (key === 'escape' && !choice.isCancelEnabled()) return;
+                            log('Picture choice '+key+' index='+choice.index());
+                            choice[method](true);
+                            return;
+                        }
+                    }
                     log('Direct input '+key+' scene='+ (scene && scene.constructor.name));
                     if(keyTimers[key]) clearTimeout(keyTimers[key]);
                     Input._currentState[key]=true;
