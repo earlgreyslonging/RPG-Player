@@ -161,38 +161,17 @@ struct GameWebView: UIViewRepresentable {
                 }
                 document.addEventListener('touchstart', unlockAudio, true);
                 document.addEventListener('click', unlockAudio, true);
-                var inputQueue = [];
+                var keyCodes = {ok:13,escape:27,up:38,down:40,left:37,right:39};
                 window.rpgPress = function(key) {
-                    if (!window.Input || !Input._currentState) return;
+                    if (!window.Input || !keyCodes[key]) return;
+                    var code = keyCodes[key];
                     var scene = window.SceneManager && SceneManager._scene;
-                    if (key === 'ok' && window.Scene_Title && scene instanceof Scene_Title) {
-                        var menu = scene._commandWindow;
-                        if (menu && menu.active && menu.index() >= 0 && typeof menu.processOk === 'function') {
-                            log('Native title confirm: '+menu.currentSymbol());
-                            menu.processOk();
-                            return;
-                        }
-                    }
-                    inputQueue.push(key);
-                    log('Native input '+key);
+                    log('Native key '+key+' scene='+ (scene && scene.constructor.name));
+                    var event = {keyCode:code, which:code, preventDefault:function(){}};
+                    Input._onKeyDown(event);
+                    setTimeout(function(){Input._onKeyUp(event);},150);
                 };
-                function installInput() {
-                    if (!window.Input || Input._nativePulse) return;
-                    var update = Input.update;
-                    var active = null;
-                    Input.update = function() {
-                        if (active) {
-                            this._currentState[active] = false;
-                            active = null;
-                        } else if (inputQueue.length) {
-                            active = inputQueue.shift();
-                            this._currentState[active] = true;
-                        }
-                        return update.apply(this, arguments);
-                    };
-                    Input._nativePulse = true;
-                    Input.clear();
-                }
+                function installInput() {}
                 function fixMobileHover() {
                     if (!window.Imported || !Imported.SDJB_MouseHover || !window.Window_Selectable) return;
                     var proto = Window_Selectable.prototype;
