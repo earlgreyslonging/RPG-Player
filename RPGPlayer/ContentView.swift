@@ -393,6 +393,7 @@ private struct ControllerOverlay: View {
         for key in next.subtracting(previous) { send(key,"down") }
         held[c.id] = next
     }
+    @ViewBuilder
     private func controlView(_ binding: Binding<PadControl>, canvas: CGSize) -> some View {
                         let c = binding.wrappedValue
         let id = c.id
