@@ -184,6 +184,20 @@ struct GameWebView: UIViewRepresentable {
                     Input._nativePulse = true;
                     Input.clear();
                 }
+                function fixMobileHover() {
+                    if (!window.Imported || !Imported.SDJB_MouseHover || !window.Window_Selectable) return;
+                    var proto = Window_Selectable.prototype;
+                    if (typeof proto.MoveMouseCursor !== 'function' || proto.MoveMouseCursor._iosFixed) return;
+                    var fixed = function() {
+                        // Standard RPG Maker processTouch handles actual touches.
+                        // Do not synthesize a touch on every window update.
+                    };
+                    fixed._iosFixed = true;
+                    proto.MoveMouseCursor = fixed;
+                    log('Mobile mouse-hover compatibility fix active');
+                }
+                window.addEventListener('load', fixMobileHover, true);
+                setInterval(fixMobileHover, 250);
                 window.addEventListener('load', installInput, true);
                 setInterval(installInput, 250);
                 document.addEventListener('DOMContentLoaded', viewport);
