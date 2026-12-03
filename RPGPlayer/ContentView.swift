@@ -207,7 +207,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Audio and dialogue build 10")
+                    Text("Offline • No subscriptions • Audio recovery build 11")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)
@@ -292,6 +292,14 @@ struct ContentView: View {
                         } label: {
                             Image(systemName: "keyboard").foregroundStyle(gold).padding(12).background(Color.black.opacity(0.8)).cornerRadius(9)
                         }
+                        Button {
+                            NotificationCenter.default.post(name: Notification.Name("RPGRestoreAudio"), object: nil)
+                        } label: {
+                            Image(systemName: "speaker.wave.2.fill")
+                                .foregroundStyle(gold).padding(12)
+                                .background(Color.black.opacity(0.8)).cornerRadius(9)
+                        }
+                        .accessibilityLabel("Restore Audio")
                         gameKey("Back", "escape")
                         gameKey("OK", "ok")
                     }
