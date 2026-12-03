@@ -38,6 +38,7 @@ struct GameWebView: UIViewRepresentable {
             window.isIOSPlayer = true;
             (function() {
                 var logs = [];
+                window.rpgDiagnosticLogs = logs;
                 function log(message) {
                     logs.push(String(message));
                     if (logs.length > 100) logs.shift();
@@ -88,7 +89,7 @@ struct GameWebView: UIViewRepresentable {
                     panel.id='rpg-debug-log';
                     panel.style.cssText='display:none;position:fixed;top:48px;left:8px;right:8px;max-height:55vh;overflow:auto;white-space:pre-wrap;background:#111;color:#9f9;padding:8px;z-index:2147483647;font:11px monospace;';
                     toggle.addEventListener('click',function(){panel.style.display=panel.style.display==='none'?'block':'none';panel.textContent=logs.join(String.fromCharCode(10));});
-                    document.body.appendChild(toggle);document.body.appendChild(panel);
+                    document.body.appendChild(panel);
                     log('Diagnostics build active');
                 });
                 document.addEventListener('pointerdown',function(e){log('Touch '+Math.round(e.clientX)+','+Math.round(e.clientY)+' '+(e.target.textContent||'').slice(0,12));},true);
@@ -225,6 +226,19 @@ struct GameWebView: UIViewRepresentable {
             configuration: config
         )
 
+        let debugButton = UIButton(type: .system)
+        debugButton.setTitle("DEBUG", for: .normal)
+        debugButton.setTitleColor(.systemYellow, for: .normal)
+        debugButton.backgroundColor = .black
+        debugButton.translatesAutoresizingMaskIntoConstraints = false
+        debugButton.addTarget(context.coordinator, action: #selector(Coordinator.openDiagnostics), for: .touchUpInside)
+        webView.addSubview(debugButton)
+        NSLayoutConstraint.activate([
+            debugButton.leadingAnchor.constraint(equalTo: webView.safeAreaLayoutGuide.leadingAnchor, constant: 8),
+            debugButton.topAnchor.constraint(equalTo: webView.safeAreaLayoutGuide.topAnchor, constant: 8),
+            debugButton.widthAnchor.constraint(equalToConstant: 80),
+            debugButton.heightAnchor.constraint(equalToConstant: 44)
+        ])
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
 
@@ -400,6 +414,18 @@ struct GameWebView: UIViewRepresentable {
 
         let server = HttpServer()
         weak var webView: WKWebView?
+
+        @objc func openDiagnostics() {
+            webView?.evaluateJavaScript("(window.rpgDiagnosticLogs || []).join(String.fromCharCode(10))") { result, error in
+                let message = (result as? String) ?? error?.localizedDescription ?? "No logs available"
+                let alert = UIAlertController(title: "Runtime diagnostics", message: message, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "Copy", style: .default) { _ in UIPasteboard.general.string = message })
+                alert.addAction(UIAlertAction(title: "Close", style: .cancel))
+                var controller = self.webView?.window?.rootViewController
+                while let presented = controller?.presentedViewController { controller = presented }
+                controller?.present(alert, animated: true)
+            }
+        }
 
         private var errorDisplayed = false
 
