@@ -1,0 +1,54 @@
+name: Build RPG Player IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve dependencies
+        run: |
+          xcodebuild \
+            -project RPGPlayer.xcodeproj \
+            -scheme RPGPlayer \
+            -resolvePackageDependencies
+
+      - name: Build iPhone application
+        run: |
+          xcodebuild \
+            -project RPGPlayer.xcodeproj \
+            -scheme RPGPlayer \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Create IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/RPGPlayer.app Payload/
+          zip -qry RPGPlayer.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: RPGPlayer-IPA
+          path: RPGPlayer.ipa
+          retention-days: 14

@@ -1,0 +1,48 @@
+name: RPGPlayer
+
+options:
+  deploymentTarget:
+    iOS: "16.0"
+
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    from: "0.9.19"
+
+targets:
+  RPGPlayer:
+    type: application
+    platform: iOS
+
+    sources:
+      - path: RPGPlayer
+        excludes:
+          - Info.plist
+          - Fonts
+
+      - path: RPGPlayer/Fonts
+        buildPhase: resources
+
+    dependencies:
+      - package: ZIPFoundation
+
+    settings:
+      base:
+        PRODUCT_NAME: RPGPlayer
+        PRODUCT_BUNDLE_IDENTIFIER: com.earlgrey.rpgplayer
+        INFOPLIST_FILE: RPGPlayer/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        ENABLE_BITCODE: NO
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+
+schemes:
+  RPGPlayer:
+    build:
+      targets:
+        RPGPlayer: all
