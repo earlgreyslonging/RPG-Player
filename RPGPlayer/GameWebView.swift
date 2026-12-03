@@ -76,7 +76,6 @@ struct GameWebView: UIViewRepresentable {
 
         server.listenAddressIPv4 = "127.0.0.1"
 
-server.listenAddressIPv4 = "127.0.0.1"
 
 if let files = FileManager.default.enumerator(
     at: gameFolder,
@@ -110,7 +109,6 @@ if let files = FileManager.default.enumerator(
 }
 
 server["/"] = shareFile(gameURL.path)
-        )
 
         do {
             try server.start(
