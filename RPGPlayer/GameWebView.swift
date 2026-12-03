@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import Swifter
+import AVFoundation
 
 struct GameWebView: UIViewRepresentable {
     let gameURL: URL
@@ -10,6 +11,8 @@ struct GameWebView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        try? AVAudioSession.sharedInstance().setActive(true)
         let config = WKWebViewConfiguration()
 
         config.allowsInlineMediaPlayback = true
@@ -67,7 +70,34 @@ struct GameWebView: UIViewRepresentable {
                     }
                     fit();
                 }
-                document.addEventListener('DOMContentLoaded', viewport);
+                function unlockAudio() {
+                    if (window.WebAudio && WebAudio._context && WebAudio._context.state === 'suspended') {
+                        WebAudio._context.resume().catch(function(){});
+                    }
+                }
+                document.addEventListener('touchstart', unlockAudio, true);
+                document.addEventListener('click', unlockAudio, true);
+                function controls() {
+                    if (!document.body || document.getElementById('ios-controls')) return;
+                    var bar = document.createElement('div');
+                    bar.id = 'ios-controls';
+                    bar.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483646;display:flex;gap:8px;';
+                    [['Back',27],['OK',13]].forEach(function(pair) {
+                        var button = document.createElement('button');
+                        button.textContent = pair[0];
+                        button.style.cssText = 'background:rgba(0,0,0,.65);color:#e8c46c;border:1px solid #e8c46c;border-radius:12px;padding:12px 18px;font: bold 16px sans-serif;touch-action:manipulation;';
+                        button.addEventListener('click', function(e) {
+                            e.preventDefault(); e.stopPropagation(); unlockAudio();
+                            if (!window.Input || !Input._currentState) return;
+                            var key = pair[1] === 13 ? 'ok' : 'escape';
+                            Input._currentState[key] = true;
+                            setTimeout(function(){ Input._currentState[key] = false; }, 180);
+                        });
+                        bar.appendChild(button);
+                    });
+                    document.body.appendChild(bar);
+                }
+                document.addEventListener('DOMContentLoaded', function(){ viewport(); controls(); });
                 window.addEventListener('resize', install);
                 window.addEventListener('orientationchange', function() { setTimeout(install, 300); });
                 setInterval(install, 500);
