@@ -95,6 +95,22 @@ struct GameWebView: UIViewRepresentable {
                 setTimeout(function() {
                     report('Startup check after 10 seconds');
 
+                    fetch('/js/libs/pixi.js')
+                        .then(function(response) {
+                            report('PIXI HTTP status: ' + response.status);
+                            report('PIXI MIME: ' +
+                                response.headers.get('content-type'));
+                            return response.text();
+                        })
+                        .then(function(body) {
+                            report('PIXI length: ' + body.length);
+                            report('PIXI content: ' + body.slice(0, 150));
+                        })
+                        .catch(function(error) {
+                            report('PIXI FETCH FAILED: ' + error.message);
+                        });
+
+
                     if (typeof DataManager !== 'undefined') {
                         try {
                             report('Database ready: ' +
