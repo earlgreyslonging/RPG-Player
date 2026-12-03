@@ -198,6 +198,27 @@ struct GameWebView: UIViewRepresentable {
                             return;
                         }
                     }
+                    var message = scene && scene._messageWindow;
+                    if (key === 'ok' && message && message.isOpen() &&
+                        !(message.isAnySubWindowActive && message.isAnySubWindowActive()) &&
+                        (message.pause || message._textState)) {
+                        if (window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput) return;
+                        if (!message.pause && message._textState) {
+                            message._showFast = true;
+                            message.updateMessage();
+                        }
+                        if (message.pause) {
+                            var originalTrigger = message.isTriggered;
+                            try {
+                                message.isTriggered = function(){return true;};
+                                message.updateInput();
+                            } finally {
+                                message.isTriggered = originalTrigger;
+                            }
+                        }
+                        log('Single dialogue confirm');
+                        return;
+                    }
                     log('Direct input '+key+' scene='+ (scene && scene.constructor.name));
                     if(keyTimers[key]) clearTimeout(keyTimers[key]);
                     Input._currentState[key]=true;
