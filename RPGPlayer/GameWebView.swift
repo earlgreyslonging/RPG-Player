@@ -171,6 +171,19 @@ struct GameWebView: UIViewRepresentable {
                 window.rpgPress = function(key) {
                     var spec = keyCodes[key]; if (!spec || !window.Input) return;
                     var scene = window.SceneManager && SceneManager._scene;
+                    var nameWindow = scene && scene.children && scene.children.find(function(w){
+                        return window.Window_NEKeyboard && w instanceof Window_NEKeyboard && w.openness > 0 && !w._closing;
+                    });
+                    if (nameWindow) {
+                        if (key === 'ok' || key === 'backspace' || key === 'escape') {
+                            var nameSpec = key === 'ok' ? [13,'Enter','Enter'] : [8,'Backspace','Backspace'];
+                            var ev = new KeyboardEvent('keydown',{key:nameSpec[1],code:nameSpec[2],bubbles:true,cancelable:true});
+                            ['which','keyCode'].forEach(function(p){Object.defineProperty(ev,p,{get:function(){return nameSpec[0];}});});
+                            document.body.dispatchEvent(ev);
+                            log('NE name keyboard '+key);
+                        }
+                        return;
+                    }
                     var choice = scene && scene._messageWindow && scene._messageWindow._choiceWindow;
                     if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
                         choice = scene._windowLayer.children.find(function(w){return w instanceof Window_ChoiceList && w.active;});
