@@ -197,7 +197,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Keyboard build 03")
+                    Text("Offline • No subscriptions • Touch build 04")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)
