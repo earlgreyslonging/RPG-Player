@@ -161,15 +161,19 @@ struct GameWebView: UIViewRepresentable {
                 }
                 document.addEventListener('touchstart', unlockAudio, true);
                 document.addEventListener('click', unlockAudio, true);
-                var keyCodes = {ok:13,escape:27,up:38,down:40,left:37,right:39};
+                var keyCodes = {ok:[13,'Enter','Enter'],escape:[27,'Escape','Escape'],up:[38,'ArrowUp','ArrowUp'],down:[40,'ArrowDown','ArrowDown'],left:[37,'ArrowLeft','ArrowLeft'],right:[39,'ArrowRight','ArrowRight']};
+                var keyTimers = {};
+                function emitKey(type, spec) {
+                    var event = new KeyboardEvent(type,{key:spec[1],code:spec[2],bubbles:true,cancelable:true,keyCode:spec[0],which:spec[0]});
+                    ['keyCode','which'].forEach(function(prop){if(event[prop]!==spec[0])Object.defineProperty(event,prop,{get:function(){return spec[0];}});});
+                    (document.activeElement || document.body || document).dispatchEvent(event);
+                }
                 window.rpgPress = function(key) {
-                    if (!window.Input || !keyCodes[key]) return;
-                    var code = keyCodes[key];
-                    var scene = window.SceneManager && SceneManager._scene;
-                    log('Native key '+key+' scene='+ (scene && scene.constructor.name));
-                    var event = {keyCode:code, which:code, preventDefault:function(){}};
-                    Input._onKeyDown(event);
-                    setTimeout(function(){Input._onKeyUp(event);},150);
+                    var spec = keyCodes[key]; if (!spec) return;
+                    if(keyTimers[key]) {clearTimeout(keyTimers[key]);emitKey('keyup',spec);}
+                    emitKey('keydown',spec);
+                    log('Keyboard event '+spec[1]+' scene='+ (window.SceneManager && SceneManager._scene && SceneManager._scene.constructor.name));
+                    keyTimers[key]=setTimeout(function(){emitKey('keyup',spec);delete keyTimers[key];},180);
                 };
                 function installInput() {}
                 function fixMobileHover() {
