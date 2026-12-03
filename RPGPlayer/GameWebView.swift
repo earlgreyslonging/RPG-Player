@@ -161,7 +161,7 @@ struct GameWebView: UIViewRepresentable {
                 }
                 document.addEventListener('touchstart', unlockAudio, true);
                 document.addEventListener('click', unlockAudio, true);
-                var keyCodes = {ok:[13,'Enter','Enter'],escape:[27,'Escape','Escape'],up:[38,'ArrowUp','ArrowUp'],down:[40,'ArrowDown','ArrowDown'],left:[37,'ArrowLeft','ArrowLeft'],right:[39,'ArrowRight','ArrowRight']};
+                var keyCodes = {backspace:[8,'Backspace','Backspace'],ok:[13,'Enter','Enter'],escape:[27,'Escape','Escape'],up:[38,'ArrowUp','ArrowUp'],down:[40,'ArrowDown','ArrowDown'],left:[37,'ArrowLeft','ArrowLeft'],right:[39,'ArrowRight','ArrowRight']};
                 var keyTimers = {};
                 function emitKey(type, spec) {
                     var event = new KeyboardEvent(type,{key:spec[1],code:spec[2],bubbles:true,cancelable:true,keyCode:spec[0],which:spec[0]});
@@ -174,6 +174,23 @@ struct GameWebView: UIViewRepresentable {
                     emitKey('keydown',spec);
                     log('Keyboard event '+spec[1]+' scene='+ (window.SceneManager && SceneManager._scene && SceneManager._scene.constructor.name));
                     keyTimers[key]=setTimeout(function(){emitKey('keyup',spec);delete keyTimers[key];},180);
+                };
+                window.rpgType = function(text) {
+                    var scene = window.SceneManager && SceneManager._scene;
+                    var edit = scene && scene._editWindow;
+                    if (edit && typeof edit.add === 'function') {
+                        Array.from(text).forEach(function(ch){edit.add(ch);});
+                        log('Name entry sent to game');
+                        return;
+                    }
+                    var el = document.activeElement;
+                    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) {
+                        document.execCommand('insertText',false,text);
+                        return;
+                    }
+                    Array.from(text).forEach(function(ch,i){
+                        setTimeout(function(){var spec=[ch.toUpperCase().charCodeAt(0),ch,''];emitKey('keydown',spec);emitKey('keypress',spec);emitKey('keyup',spec);},i*100);
+                    });
                 };
                 function installInput() {}
                 function fixMobileHover() {
@@ -232,6 +249,7 @@ struct GameWebView: UIViewRepresentable {
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.copyDiagnostics), name: Notification.Name("RPGCopyDiagnostics"), object: nil)
 
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.gameInput(_:)), name: Notification.Name("RPGGameInput"), object: nil)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.keyboardText(_:)), name: Notification.Name("RPGKeyboardText"), object: nil)
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
@@ -407,8 +425,15 @@ struct GameWebView: UIViewRepresentable {
         weak var webView: WKWebView?
 
         @objc func gameInput(_ notification: Notification) {
-            guard let key = notification.object as? String, ["up","down","left","right","ok","escape"].contains(key) else { return }
+            guard let key = notification.object as? String, ["up","down","left","right","ok","escape","backspace"].contains(key) else { return }
             webView?.evaluateJavaScript("window.rpgPress && window.rpgPress('" + key + "')", completionHandler: nil)
+        }
+
+        @objc func keyboardText(_ notification: Notification) {
+            guard let text = notification.object as? String,
+                  let data = try? JSONEncoder().encode(text),
+                  let literal = String(data: data, encoding: .utf8) else { return }
+            webView?.evaluateJavaScript("window.rpgType && window.rpgType(" + literal + ")", completionHandler: nil)
         }
 
         @objc func copyDiagnostics() {
