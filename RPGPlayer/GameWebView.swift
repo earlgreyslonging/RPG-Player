@@ -155,44 +155,92 @@ struct GameWebView: UIViewRepresentable {
             webView.isInspectable = true
         }
 
+        
         let server = context.coordinator.server
         let gameFolder = gameURL.deletingLastPathComponent()
+            .standardizedFileURL.resolvingSymlinksInPath()
 
         server.listenAddressIPv4 = "127.0.0.1"
 
-
-if let files = FileManager.default.enumerator(
-    at: gameFolder,
-    includingPropertiesForKeys: [
-        .isRegularFileKey,
-        .isSymbolicLinkKey
-    ]
-) {
-    for case let fileURL as URL in files {
-        guard let values = try? fileURL.resourceValues(
-            forKeys: [
-                .isRegularFileKey,
-                .isSymbolicLinkKey
-            ]
-        ),
-        values.isRegularFile == true,
-        values.isSymbolicLink != true else {
-            continue
-        }
-
-        let relativePath = String(
-            fileURL.path.dropFirst(
-                gameFolder.path.count + 1
+        server.notFoundHandler = { request in
+            let rawPath = String(
+                request.path.split(separator: "?",
+                maxSplits: 1).first ?? "/"
             )
-        )
 
-        server["/" + relativePath] = shareFile(
-            fileURL.path
-        )
-    }
-}
+            let decodedPath = rawPath.removingPercentEncoding
+                ?? rawPath
 
-server["/"] = shareFile(gameURL.path)
+            let relativePath = decodedPath == "/"
+                ? gameURL.lastPathComponent
+                : String(decodedPath.drop(
+                    while: { $0 == "/" }
+                ))
+
+            let fileURL = gameFolder
+                .appendingPathComponent(relativePath)
+                .standardizedFileURL
+                .resolvingSymlinksInPath()
+
+            guard fileURL.path.hasPrefix(
+                gameFolder.path + "/"
+            ) else {
+                return .notFound
+            }
+
+            var isDirectory: ObjCBool = false
+
+            guard FileManager.default.fileExists(
+                atPath: fileURL.path,
+                isDirectory: &isDirectory
+            ), !isDirectory.boolValue else {
+                return .notFound
+            }
+
+            let mimeTypes: [String: String] = [
+                "html": "text/html; charset=utf-8",
+                "htm": "text/html; charset=utf-8",
+                "js": "application/javascript",
+                "json": "application/json",
+                "css": "text/css",
+                "png": "image/png",
+                "jpg": "image/jpeg",
+                "jpeg": "image/jpeg",
+                "webp": "image/webp",
+                "gif": "image/gif",
+                "svg": "image/svg+xml",
+                "ogg": "audio/ogg",
+                "m4a": "audio/mp4",
+                "mp3": "audio/mpeg",
+                "wav": "audio/wav",
+                "mp4": "video/mp4",
+                "webm": "video/webm",
+                "ttf": "font/ttf",
+                "otf": "font/otf",
+                "woff": "font/woff",
+                "woff2": "font/woff2",
+                "txt": "text/plain"
+            ]
+
+            let mime = mimeTypes[
+                fileURL.pathExtension.lowercased()
+            ] ?? "application/octet-stream"
+
+            guard let data = try? Data(
+                contentsOf: fileURL,
+                options: .mappedIfSafe
+            ) else {
+                return .notFound
+            }
+
+            return .raw(200, "OK", [
+                "Content-Type": mime,
+                "Content-Length": String(data.count),
+                "Cache-Control": "no-cache"
+            ], { writer in
+                try writer.write(data)
+            })
+        }
 
         do {
             try server.start(
@@ -202,7 +250,7 @@ server["/"] = shareFile(gameURL.path)
             )
 
             let url = URL(
-                string: "http://127.0.0.1:8080/index.html"
+                string: "http://127.0.0.1:8080/"
             )!
 
             webView.load(URLRequest(url: url))
