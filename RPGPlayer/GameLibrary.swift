@@ -79,8 +79,8 @@ final class GameLibrary: ObservableObject {
     }
 
     func gameURL(_ game: RPGGame) -> URL {
-        root.appendingPathComponent(game.id.uuidString)
-            .appendingPathComponent(game.entryPath)
+        let folder = root.appendingPathComponent(game.id.uuidString)
+        return findIndex(in: folder) ?? folder.appendingPathComponent(game.entryPath)
     }
 
     private func findIndex(in folder: URL) -> URL? {
@@ -90,7 +90,7 @@ final class GameLibrary: ObservableObject {
         )
 
         while let file = files?.nextObject() as? URL {
-            if file.lastPathComponent.lowercased() == "index.html" {
+            if file.lastPathComponent.lowercased() == "index.html" && FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("js/libs/pixi.js").path) && FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("data/System.json").path) {
                 return file
             }
         }
