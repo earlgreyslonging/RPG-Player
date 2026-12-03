@@ -226,21 +226,10 @@ struct GameWebView: UIViewRepresentable {
             configuration: config
         )
 
-        let debugButton = UIButton(type: .system)
-        debugButton.setTitle("DEBUG", for: .normal)
-        debugButton.setTitleColor(.systemYellow, for: .normal)
-        debugButton.backgroundColor = .black
-        debugButton.translatesAutoresizingMaskIntoConstraints = false
-        debugButton.addTarget(context.coordinator, action: #selector(Coordinator.openDiagnostics), for: .touchUpInside)
-        webView.addSubview(debugButton)
-        NSLayoutConstraint.activate([
-            debugButton.leadingAnchor.constraint(equalTo: webView.safeAreaLayoutGuide.leadingAnchor, constant: 8),
-            debugButton.topAnchor.constraint(equalTo: webView.safeAreaLayoutGuide.topAnchor, constant: 8),
-            debugButton.widthAnchor.constraint(equalToConstant: 80),
-            debugButton.heightAnchor.constraint(equalToConstant: 44)
-        ])
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.openDiagnostics), name: Notification.Name("RPGCollectDiagnostics"), object: nil)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.copyDiagnostics), name: Notification.Name("RPGCopyDiagnostics"), object: nil)
 
         webView.isOpaque = false
         webView.backgroundColor = .black
@@ -405,6 +394,7 @@ struct GameWebView: UIViewRepresentable {
         uiView.configuration.userContentController
             .removeScriptMessageHandler(forName: "gameError")
 
+        NotificationCenter.default.removeObserver(coordinator)
         coordinator.server.stop()
     }
 
@@ -414,6 +404,12 @@ struct GameWebView: UIViewRepresentable {
 
         let server = HttpServer()
         weak var webView: WKWebView?
+
+        @objc func copyDiagnostics() {
+            webView?.evaluateJavaScript("(window.rpgDiagnosticLogs || []).join(String.fromCharCode(10))") { result, error in
+                UIPasteboard.general.string = (result as? String) ?? error?.localizedDescription ?? "No logs available"
+            }
+        }
 
         @objc func openDiagnostics() {
             webView?.evaluateJavaScript("(window.rpgDiagnosticLogs || []).join(String.fromCharCode(10))") { result, error in
