@@ -17,6 +17,18 @@ struct ContentView: View {
         blue: 0.0
     )
 
+    private func gameKey(_ title: String, _ key: String) -> some View {
+        Button {
+            NotificationCenter.default.post(name: Notification.Name("RPGGameInput"), object: key)
+        } label: {
+            Text(title).font(.headline).foregroundStyle(gold)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(Color.black.opacity(0.8))
+                .cornerRadius(9)
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -256,6 +268,20 @@ struct ContentView: View {
                 )
                 .ignoresSafeArea()
 
+                VStack {
+                    Spacer()
+                    HStack(alignment: .bottom) {
+                        VStack(spacing: 3) {
+                            gameKey("▲", "up")
+                            HStack(spacing: 3) { gameKey("◀", "left"); gameKey("▼", "down"); gameKey("▶", "right") }
+                        }
+                        Spacer()
+                        gameKey("Back", "escape")
+                        gameKey("OK", "ok")
+                    }
+                }
+                .padding(12)
+
                 Button {
                     NotificationCenter.default.post(name: Notification.Name("RPGCollectDiagnostics"), object: nil)
                 } label: {
@@ -265,8 +291,8 @@ struct ContentView: View {
                         .padding(12)
                         .background(Color.black)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 Button {
                     NotificationCenter.default.post(name: Notification.Name("RPGCopyDiagnostics"), object: nil)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { selectedGame = nil }
