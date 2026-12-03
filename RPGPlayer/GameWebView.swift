@@ -23,27 +23,95 @@ struct GameWebView: UIViewRepresentable {
 
         let script = WKUserScript(
             source: """
+
             window.isIOSPlayer = true;
 
-            window.addEventListener('error', function(e) {
-                window.webkit.messageHandlers.gameError.postMessage(
-                    e.message + ' at ' + e.filename + ':' + e.lineno
-                );
-            });
+            (function() {
+                var messages = [];
+                var panel;
 
-            window.addEventListener('unhandledrejection', function(e) {
-                window.webkit.messageHandlers.gameError.postMessage(
-                    String(e.reason)
-                );
-            });
+                function report(message) {
+                    messages.push(String(message));
 
-            document.addEventListener('contextmenu', function(e) {
-                e.preventDefault();
-            });
+                    if (!document.body) return;
 
-            document.addEventListener('gesturestart', function(e) {
-                e.preventDefault();
-            });
+                    if (!panel) {
+                        panel = document.createElement('pre');
+                        panel.style.cssText =
+                            'position:fixed;top:45px;left:10px;right:10px;' +
+                            'max-height:75vh;overflow:auto;' +
+                            'background:rgba(0,0,0,0.92);color:#00ff88;' +
+                            'padding:12px;font-size:12px;' +
+                            'white-space:pre-wrap;z-index:2147483647;';
+                        document.body.appendChild(panel);
+                    }
+
+                    panel.textContent = messages.slice(-25).join('\\n');
+                }
+
+                window.addEventListener('error', function(e) {
+                    if (e.target && e.target !== window) {
+                        report('RESOURCE FAILED: ' +
+                            (e.target.src || e.target.href || e.target.tagName));
+                    } else {
+                        report('JS ERROR: ' + e.message +
+                            ' at ' + e.filename + ':' + e.lineno);
+                    }
+                }, true);
+
+                window.addEventListener('unhandledrejection', function(e) {
+                    report('PROMISE ERROR: ' + String(e.reason));
+                });
+
+                var originalSend = XMLHttpRequest.prototype.send;
+
+                XMLHttpRequest.prototype.send = function() {
+                    this.addEventListener('load', function() {
+                        if (this.status >= 400) {
+                            report('HTTP ' + this.status + ': ' +
+                                this.responseURL);
+                        }
+                    });
+
+                    this.addEventListener('error', function() {
+                        report('NETWORK ERROR: ' + this.responseURL);
+                    });
+
+                    return originalSend.apply(this, arguments);
+                };
+
+                document.addEventListener('DOMContentLoaded', function() {
+                    report('HTML loaded');
+                    report('URL: ' + location.href);
+                });
+
+                window.addEventListener('load', function() {
+                    report('Window loaded');
+                    report('PluginManager: ' + typeof PluginManager);
+                    report('SceneManager: ' + typeof SceneManager);
+                    report('PIXI: ' + typeof PIXI);
+                });
+
+                setTimeout(function() {
+                    report('Startup check after 10 seconds');
+
+                    if (typeof DataManager !== 'undefined') {
+                        try {
+                            report('Database ready: ' +
+                                DataManager.isDatabaseLoaded());
+                        } catch (e) {
+                            report('DATABASE ERROR: ' + e.message);
+                        }
+                    }
+
+                    if (typeof SceneManager !== 'undefined') {
+                        report('Current scene: ' +
+                            (SceneManager._scene ?
+                            SceneManager._scene.constructor.name : 'none'));
+                    }
+                }, 10000);
+            })();
+
             """,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
