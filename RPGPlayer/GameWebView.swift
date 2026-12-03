@@ -81,21 +81,45 @@ struct GameWebView: UIViewRepresentable {
                     if (!document.body || document.getElementById('ios-controls')) return;
                     var bar = document.createElement('div');
                     bar.id = 'ios-controls';
-                    bar.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483646;display:flex;gap:8px;';
-                    [['Back',27],['OK',13]].forEach(function(pair) {
-                        var button = document.createElement('button');
-                        button.textContent = pair[0];
-                        button.style.cssText = 'background:rgba(0,0,0,.65);color:#e8c46c;border:1px solid #e8c46c;border-radius:12px;padding:12px 18px;font: bold 16px sans-serif;touch-action:manipulation;';
-                        button.addEventListener('click', function(e) {
+                    bar.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483646;';
+                    var left = document.createElement('div'), right = document.createElement('div');
+                    left.style.cssText = 'position:absolute;left:12px;bottom:12px;display:grid;grid-template-columns:repeat(3,44px);gap:3px;';
+                    right.style.cssText = 'position:absolute;right:12px;bottom:12px;display:flex;gap:8px;';
+                    function button(parent, label, key, position) {
+                        var el = document.createElement('button');
+                        el.textContent = label;
+                        el.style.cssText = 'pointer-events:auto;background:rgba(0,0,0,.65);color:#e8c46c;border:1px solid #e8c46c;border-radius:10px;min-width:44px;min-height:44px;font:bold 16px sans-serif;touch-action:none;user-select:none;' + (position || '');
+                        var started = 0, timer;
+                        function down(e) {
                             e.preventDefault(); e.stopPropagation(); unlockAudio();
                             if (!window.Input || !Input._currentState) return;
-                            var key = pair[1] === 13 ? 'ok' : 'escape';
+                            clearTimeout(timer); started = Date.now();
                             Input._currentState[key] = true;
-                            setTimeout(function(){ Input._currentState[key] = false; }, 180);
-                        });
-                        bar.appendChild(button);
-                    });
+                            if (el.setPointerCapture) el.setPointerCapture(e.pointerId);
+                        }
+                        function up(e) {
+                            e.preventDefault(); e.stopPropagation();
+                            clearTimeout(timer);
+                            timer = setTimeout(function() {
+                                if (window.Input && Input._currentState) Input._currentState[key] = false;
+                            }, Math.max(0, 100 - (Date.now() - started)));
+                        }
+                        el.addEventListener('pointerdown', down);
+                        el.addEventListener('pointerup', up);
+                        el.addEventListener('pointercancel', up);
+                        el.addEventListener('touchstart', function(e){e.stopPropagation();}, {passive:true});
+                        el.addEventListener('touchend', function(e){e.stopPropagation();}, {passive:true});
+                        parent.appendChild(el);
+                    }
+                    button(left,'▲','up','grid-column:2;grid-row:1;');
+                    button(left,'◀','left','grid-column:1;grid-row:2;');
+                    button(left,'▼','down','grid-column:2;grid-row:2;');
+                    button(left,'▶','right','grid-column:3;grid-row:2;');
+                    button(right,'Back','escape');
+                    button(right,'OK','ok');
+                    bar.appendChild(left); bar.appendChild(right);
                     document.body.appendChild(bar);
+                    window.addEventListener('blur', function(){if(window.Input) Input.clear();});
                 }
                 document.addEventListener('DOMContentLoaded', function(){ viewport(); controls(); });
                 window.addEventListener('resize', install);
@@ -211,12 +235,38 @@ struct GameWebView: UIViewRepresentable {
                 return .notFound
             }
 
-            return .raw(200, "OK", [
+            var headers = [
                 "Content-Type": mime,
                 "Content-Length": String(data.count),
+                "Accept-Ranges": "bytes",
                 "Cache-Control": "no-cache"
-            ], { writer in
-                try writer.write(data)
+            ]
+            if let range = request.headers.first(where: { $0.key.lowercased() == "range" })?.value,
+               range.hasPrefix("bytes=") {
+                let parts = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+                var lower: Int?
+                var upper: Int?
+                if parts.count == 2 && data.count > 0 {
+                    if parts[0].isEmpty, let suffix = Int(parts[1]), suffix > 0 {
+                        lower = max(0, data.count - suffix)
+                        upper = data.count - 1
+                    } else if let start = Int(parts[0]), start >= 0, start < data.count {
+                        lower = start
+                        upper = parts[1].isEmpty ? data.count - 1 : Int(parts[1]).map { min($0, data.count - 1) }
+                    }
+                }
+                guard let start = lower, let end = upper, end >= start else {
+                    return .raw(416, "Range Not Satisfiable", ["Content-Range": "bytes */\(data.count)"], nil)
+                }
+                let chunk = data.subdata(in: start..<(end + 1))
+                headers["Content-Range"] = "bytes \(start)-\(end)/\(data.count)"
+                headers["Content-Length"] = String(chunk.count)
+                return .raw(206, "Partial Content", headers, { writer in
+                    if request.method != "HEAD" { try writer.write(chunk) }
+                })
+            }
+            return .raw(200, "OK", headers, { writer in
+                if request.method != "HEAD" { try writer.write(data) }
             })
         }
 
