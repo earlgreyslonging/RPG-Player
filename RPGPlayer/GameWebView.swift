@@ -172,6 +172,14 @@ struct GameWebView: UIViewRepresentable {
                 }, true);
                 document.addEventListener('click', unlockAudio, true);
                 var keyCodes = {backspace:[8,'Backspace','Backspace'],ok:[13,'Enter','Enter'],escape:[27,'Escape','Escape'],up:[38,'ArrowUp','ArrowUp'],down:[40,'ArrowDown','ArrowDown'],left:[37,'ArrowLeft','ArrowLeft'],right:[39,'ArrowRight','ArrowRight']};
+                var extraKeys = {space:[32,' ','Space'],shift:[16,'Shift','ShiftLeft'],control:[17,'Control','ControlLeft'],alt:[18,'Alt','AltLeft'],tab:[9,'Tab','Tab'],pageup:[33,'PageUp','PageUp'],pagedown:[34,'PageDown','PageDown'],home:[36,'Home','Home'],end:[35,'End','End'],insert:[45,'Insert','Insert'],delete:[46,'Delete','Delete'],capslock:[20,'CapsLock','CapsLock'],numlock:[144,'NumLock','NumLock'],meta:[91,'Meta','MetaLeft'],numadd:[107,'+','NumpadAdd'],numsubtract:[109,'-','NumpadSubtract'],nummultiply:[106,'*','NumpadMultiply'],numdivide:[111,'/','NumpadDivide'],numenter:[13,'Enter','NumpadEnter']};
+                Object.assign(keyCodes,extraKeys);
+                'abcdefghijklmnopqrstuvwxyz0123456789'.split('').forEach(function(k){keyCodes[k]=[k.toUpperCase().charCodeAt(0),k,/[a-z]/.test(k)?'Key'+k.toUpperCase():'Digit'+k];});
+                for(var i=1;i<=12;i++)keyCodes['f'+i]=[111+i,'F'+i,'F'+i];
+                for(var i=0;i<=9;i++)keyCodes['num'+i]=[96+i,String(i),'Numpad'+i];
+                var symbols = ['`','-','=','[',']',String.fromCharCode(92),';',String.fromCharCode(39),',','.','/'];
+                var symbolCodes = [192,189,187,219,221,220,186,222,188,190,191];
+                symbols.forEach(function(k,i){keyCodes[k]=[symbolCodes[i],k,''];});
                 var keyTimers = {};
                 function emitKey(type, spec) {
                     var event = new KeyboardEvent(type,{key:spec[1],code:spec[2],bubbles:true,cancelable:true,keyCode:spec[0],which:spec[0]});
@@ -242,6 +250,22 @@ struct GameWebView: UIViewRepresentable {
                         delete keyTimers[key];
                     },350);
                     log('Input state '+JSON.stringify(Input._currentState)+' lock='+!!(window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput));
+                };
+                window.rpgControl = function(key,phase) {
+                    var spec=keyCodes[key]; if(!spec)return;
+                    if(phase==='tap'){window.rpgPress(key);return;}
+                    var mapped=window.Input && Input.keyMapper && Input.keyMapper[spec[0]];
+                    var special=['ok','escape','up','down','left','right','backspace'].indexOf(key)>=0;
+                    if(phase==='down'){
+                        if(special) window.rpgPress(key);
+                        else emitKey('keydown',spec);
+                        if(keyTimers[key]){clearTimeout(keyTimers[key]);delete keyTimers[key];}
+                        if(window.Input && mapped) Input._currentState[mapped]=true;
+                    } else {
+                        emitKey('keyup',spec);
+                        if(window.Input && mapped) Input._currentState[mapped]=false;
+                        if(window.Input && special) Input._currentState[key]=false;
+                    }
                 };
                 window.rpgType = function(text) {
                     var scene = window.SceneManager && SceneManager._scene;
@@ -514,8 +538,14 @@ struct GameWebView: UIViewRepresentable {
         }
 
         @objc func gameInput(_ notification: Notification) {
-            guard let key = notification.object as? String, ["up","down","left","right","ok","escape","backspace"].contains(key) else { return }
-            webView?.evaluateJavaScript("window.rpgPress && window.rpgPress('" + key + "')", completionHandler: nil)
+            guard let raw = notification.object as? String else { return }
+            let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
+            let phase = parts.count == 2 ? parts[0] : "tap"
+            let key = parts.last ?? ""
+            guard ["tap","up","down"].contains(phase),
+                  let data = try? JSONEncoder().encode([key,phase]),
+                  let literal = String(data:data,encoding:.utf8) else { return }
+            webView?.evaluateJavaScript("window.rpgControl && window.rpgControl.apply(null," + literal + ")", completionHandler:nil)
         }
 
         @objc func keyboardText(_ notification: Notification) {
