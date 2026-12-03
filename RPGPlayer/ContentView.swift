@@ -257,7 +257,19 @@ struct ContentView: View {
                 .ignoresSafeArea()
 
                 Button {
-                    selectedGame = nil
+                    NotificationCenter.default.post(name: Notification.Name("RPGCollectDiagnostics"), object: nil)
+                } label: {
+                    Text("DEBUG")
+                        .font(.headline)
+                        .foregroundStyle(gold)
+                        .padding(12)
+                        .background(Color.black)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding()
+                Button {
+                    NotificationCenter.default.post(name: Notification.Name("RPGCopyDiagnostics"), object: nil)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { selectedGame = nil }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 28))
