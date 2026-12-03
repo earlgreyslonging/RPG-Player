@@ -166,7 +166,10 @@ struct GameWebView: UIViewRepresentable {
                 };
                 document.addEventListener('visibilitychange',function(){if(!document.hidden)window.rpgResumeAudio();});
                 window.addEventListener('pageshow',window.rpgResumeAudio);
-                document.addEventListener('touchstart', unlockAudio, true);
+                document.addEventListener('touchstart', function(){
+                    if (window.WebAudio && WebAudio._context && WebAudio._context.state !== 'running') window.rpgResumeAudio();
+                    else unlockAudio();
+                }, true);
                 document.addEventListener('click', unlockAudio, true);
                 var keyCodes = {backspace:[8,'Backspace','Backspace'],ok:[13,'Enter','Enter'],escape:[27,'Escape','Escape'],up:[38,'ArrowUp','ArrowUp'],down:[40,'ArrowDown','ArrowDown'],left:[37,'ArrowLeft','ArrowLeft'],right:[39,'ArrowRight','ArrowRight']};
                 var keyTimers = {};
@@ -176,7 +179,7 @@ struct GameWebView: UIViewRepresentable {
                     (document.activeElement || document.body || document).dispatchEvent(event);
                 }
                 window.rpgPress = function(key) {
-                    unlockAudio();
+                    if (window.WebAudio && WebAudio._context && WebAudio._context.state !== 'running') window.rpgResumeAudio();
                     var spec = keyCodes[key]; if (!spec || !window.Input) return;
                     var scene = window.SceneManager && SceneManager._scene;
                     var nameWindow = scene && scene.children && scene.children.find(function(w){
@@ -316,6 +319,7 @@ struct GameWebView: UIViewRepresentable {
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.gameInput(_:)), name: Notification.Name("RPGGameInput"), object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.keyboardText(_:)), name: Notification.Name("RPGKeyboardText"), object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.resumeGameAudio), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.resumeGameAudio), name: Notification.Name("RPGRestoreAudio"), object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.audioInterrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         webView.isOpaque = false
         webView.backgroundColor = .black
