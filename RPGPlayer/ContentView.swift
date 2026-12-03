@@ -207,7 +207,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Audio recovery build 11")
+                    Text("Offline • No subscriptions • Custom controller build 12")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)
@@ -278,33 +278,8 @@ struct ContentView: View {
                 )
                 .ignoresSafeArea()
 
-                VStack {
-                    Spacer()
-                    HStack(alignment: .bottom) {
-                        VStack(spacing: 3) {
-                            gameKey("▲", "up")
-                            HStack(spacing: 3) { gameKey("◀", "left"); gameKey("▼", "down"); gameKey("▶", "right") }
-                        }
-                        Spacer()
-                        Button {
-                            showKeyboard.toggle()
-                            keyboardFocused = showKeyboard
-                        } label: {
-                            Image(systemName: "keyboard").foregroundStyle(gold).padding(12).background(Color.black.opacity(0.8)).cornerRadius(9)
-                        }
-                        Button {
-                            NotificationCenter.default.post(name: Notification.Name("RPGRestoreAudio"), object: nil)
-                        } label: {
-                            Image(systemName: "speaker.wave.2.fill")
-                                .foregroundStyle(gold).padding(12)
-                                .background(Color.black.opacity(0.8)).cornerRadius(9)
-                        }
-                        .accessibilityLabel("Restore Audio")
-                        gameKey("Back", "escape")
-                        gameKey("OK", "ok")
-                    }
-                }
-                .padding(12)
+                ControllerOverlay(profile: game.name)
+                .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RPGShowKeyboard"))) { _ in showKeyboard.toggle(); keyboardFocused = showKeyboard }
                 .overlay(alignment: .bottom) {
                     if showKeyboard {
                         VStack(spacing: 8) {
@@ -358,5 +333,126 @@ struct ContentView: View {
                 .padding()
             }
         }
+    }
+}
+private struct PadControl: Codable, Identifiable {
+    var id = UUID()
+    var label: String
+    var keys: [String]
+    var x: Double
+    var y: Double
+    var size: Double = 48
+    var opacity: Double = 0.65
+    var pad: Bool = false
+}
+
+private struct ControllerOverlay: View {
+    let profile: String
+    @State private var controls: [PadControl] = []
+    @State private var editing = false
+    @State private var hidden = false
+    @State private var selected: UUID?
+    @State private var held: [UUID: Set<String>] = [:]
+    private let keys = ["ok","escape","up","down","left","right","backspace","space","shift","control","alt","tab","pageup","pagedown","home","end","insert","delete","capslock","numlock","meta"] + Array("abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./").map(String.init) + (1...12).map { "f\($0)" } + (0...9).map { "num\($0)" } + ["numadd","numsubtract","nummultiply","numdivide","numenter","unassigned"]
+    private var storage: String { "controller.v1." + profile }
+    private func send(_ key: String, _ phase: String = "tap") {
+        guard key != "unassigned" else { return }
+        NotificationCenter.default.post(name: Notification.Name("RPGGameInput"), object: phase + ":" + key)
+    }
+    private func defaults() -> [PadControl] {
+        [PadControl(label:"D-pad",keys:["up","left","right","down"],x:0.15,y:0.72,size:144,pad:true),
+         PadControl(label:"OK",keys:["ok"],x:0.91,y:0.78),
+         PadControl(label:"Back",keys:["escape"],x:0.81,y:0.78)]
+    }
+    private func save() {
+        if let data = try? JSONEncoder().encode(controls) { UserDefaults.standard.set(data,forKey:storage) }
+    }
+    private func release(_ id: UUID) {
+        for key in held[id] ?? [] { send(key,"up") }
+        held[id] = nil
+    }
+    private func change(_ c: PadControl, _ point: CGPoint) {
+        let dx = point.x - c.size/2, dy = point.y - c.size/2
+        var next = Set<String>()
+        if c.pad {
+            let distance = hypot(dx,dy)
+            if distance > c.size*0.13 {
+                if abs(dx) > distance*0.38 { next.insert(c.keys[dx < 0 ? 1 : 2]) }
+                if abs(dy) > distance*0.38 { next.insert(c.keys[dy < 0 ? 0 : 3]) }
+            }
+        } else { next = Set(c.keys) }
+        let previous = held[c.id] ?? []
+        for key in previous.subtracting(next) { send(key,"up") }
+        for key in next.subtracting(previous) { send(key,"down") }
+        held[c.id] = next
+    }
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment:.top) {
+                if !hidden || editing {
+                    ForEach($controls) { $c in
+                        let id = c.id
+                        ZStack {
+                            if c.pad {
+                                ForEach(0..<4) { i in
+                                    let offsets: [CGSize] = [.init(width:0,height:-0.32),.init(width:-0.32,height:0),.init(width:0.32,height:0),.init(width:0,height:0.32)]
+                                    Circle().fill(.white.opacity(0.12))
+                                        .overlay(Circle().stroke(.white.opacity(0.8),lineWidth:1.5))
+                                        .overlay(Text(["↑","←","→","↓"][i]).foregroundStyle(.white))
+                                        .frame(width:c.size*0.32,height:c.size*0.32)
+                                        .offset(x:offsets[i].width*c.size,y:offsets[i].height*c.size)
+                                }
+                            } else {
+                                Circle().fill(.black.opacity(0.35)).overlay(Circle().stroke(.white,lineWidth:1))
+                                Text(c.label).font(.caption.bold()).foregroundStyle(.white)
+                            }
+                        }
+                        .frame(width:c.size,height:c.size)
+                        .opacity(c.opacity)
+                        .contentShape(Rectangle())
+                        .overlay { if editing { Rectangle().stroke(selected == id ? Color.yellow : Color.white.opacity(0.4),style:StrokeStyle(lineWidth:1,dash:[4])) } }
+                        .gesture(DragGesture(minimumDistance:0,coordinateSpace:.local)
+                            .onChanged { v in
+                                if editing {
+                                    selected = id
+                                    c.x = min(0.95,max(0.05,c.x + Double(v.location.x-c.size/2)/Double(max(1,geo.size.width))))
+                                    c.y = min(0.95,max(0.05,c.y + Double(v.location.y-c.size/2)/Double(max(1,geo.size.height))))
+                                } else { change(c,v.location) }
+                            }
+                            .onEnded { _ in release(id); save() })
+                        .position(x:c.x*geo.size.width,y:c.y*geo.size.height)
+                    }
+                }
+                HStack {
+                    Button(editing ? "Done" : "Edit") { editing.toggle(); save() }
+                    Button(hidden ? "Show" : "Hide") { hidden.toggle() }
+                    if editing {
+                        Button("+ Key") { let c = PadControl(label:"Z",keys:["z"],x:0.5,y:0.5); controls.append(c); selected=c.id }
+                        Button("+ D-pad") { let c = PadControl(label:"D-pad",keys:["up","left","right","down"],x:0.3,y:0.5,size:144,pad:true); controls.append(c); selected=c.id }
+                        Button("Reset") { controls=defaults(); selected=nil; save() }
+                    }
+                    Button { NotificationCenter.default.post(name:Notification.Name("RPGRestoreAudio"),object:nil) } label: { Image(systemName:"speaker.wave.2") }
+                    Button { NotificationCenter.default.post(name:Notification.Name("RPGShowKeyboard"),object:nil) } label: { Image(systemName:"keyboard") }
+                }.font(.caption.bold()).padding(8).background(.black.opacity(0.75)).cornerRadius(10).foregroundStyle(.yellow)
+                if editing, let index = controls.firstIndex(where:{$0.id == selected}) {
+                    VStack(alignment:.leading,spacing:6) {
+                        TextField("Label",text:$controls[index].label)
+                        ForEach(0..<controls[index].keys.count,id:\.self) { i in
+                            Picker(controls[index].pad ? ["Up","Left","Right","Down"][i] : "Key",selection:$controls[index].keys[i]) {
+                                ForEach(keys,id:\.self) { Text($0).tag($0) }
+                            }.pickerStyle(.menu)
+                        }
+                        HStack { Text("Size"); Slider(value:$controls[index].size,in:32...220) }
+                        HStack { Text("Opacity"); Slider(value:$controls[index].opacity,in:0.15...1) }
+                        HStack {
+                            Button("Duplicate") { var copy=controls[index]; copy.id=UUID(); copy.x=min(0.9,copy.x+0.08); controls.append(copy); selected=copy.id }
+                            Button("Remove",role:.destructive) { controls.remove(at:index); selected=nil; save() }
+                        }
+                    }.font(.caption).padding(10).frame(width:220).background(.black.opacity(0.95)).cornerRadius(10).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.trailing).padding(.trailing,12)
+                }
+            }
+        }
+        .onAppear { if let data=UserDefaults.standard.data(forKey:storage), let saved=try? JSONDecoder().decode([PadControl].self,from:data) { controls=saved } else { controls=defaults() } }
+        .onDisappear { for id in Array(held.keys) { release(id) }; save() }
     }
 }
