@@ -353,7 +353,14 @@ private struct ControllerOverlay: View {
     @State private var hidden = false
     @State private var selected: UUID?
     @State private var held: [UUID: Set<String>] = [:]
-    private let keys = ["ok","escape","up","down","left","right","backspace","space","shift","control","alt","tab","pageup","pagedown","home","end","insert","delete","capslock","numlock","meta"] + Array("abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./").map(String.init) + (1...12).map { "f\($0)" } + (0...9).map { "num\($0)" } + ["numadd","numsubtract","nummultiply","numdivide","numenter","unassigned"]
+    private var keys: [String] {
+        var result: [String] = ["ok","escape","up","down","left","right","backspace","space","shift","control","alt","tab","pageup","pagedown","home","end","insert","delete","capslock","numlock","meta"]
+        result.append(contentsOf: "abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./".map { String($0) })
+        result.append(contentsOf: (1...12).map { "f\($0)" })
+        result.append(contentsOf: (0...9).map { "num\($0)" })
+        result.append(contentsOf: ["numadd","numsubtract","nummultiply","numdivide","numenter","unassigned"])
+        return result
+    }
     private var storage: String { "controller.v1." + profile }
     private func send(_ key: String, _ phase: String = "tap") {
         guard key != "unassigned" else { return }
@@ -386,12 +393,9 @@ private struct ControllerOverlay: View {
         for key in next.subtracting(previous) { send(key,"down") }
         held[c.id] = next
     }
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment:.top) {
-                if !hidden || editing {
-                    ForEach($controls) { $c in
-                        let id = c.id
+    private func controlView(_ binding: Binding<PadControl>, canvas: CGSize) -> some View {
+                        let c = binding.wrappedValue
+        let id = c.id
                         ZStack {
                             if c.pad {
                                 ForEach(0..<4) { i in
@@ -415,14 +419,14 @@ private struct ControllerOverlay: View {
                             .onChanged { v in
                                 if editing {
                                     selected = id
-                                    c.x = min(0.95,max(0.05,c.x + Double(v.location.x-c.size/2)/Double(max(1,geo.size.width))))
-                                    c.y = min(0.95,max(0.05,c.y + Double(v.location.y-c.size/2)/Double(max(1,geo.size.height))))
+                                    binding.wrappedValue.x = min(0.95,max(0.05,c.x + Double(v.location.x-c.size/2)/Double(max(1,canvas.width))))
+                                    binding.wrappedValue.y = min(0.95,max(0.05,c.y + Double(v.location.y-c.size/2)/Double(max(1,canvas.height))))
                                 } else { change(c,v.location) }
                             }
                             .onEnded { _ in release(id); save() })
-                        .position(x:c.x*geo.size.width,y:c.y*geo.size.height)
-                    }
-                }
+                        .position(x:c.x*canvas.width,y:c.y*canvas.height)
+    }
+    private var toolbar: some View {
                 HStack {
                     Button(editing ? "Done" : "Edit") { editing.toggle(); save() }
                     Button(hidden ? "Show" : "Hide") { hidden.toggle() }
@@ -434,7 +438,8 @@ private struct ControllerOverlay: View {
                     Button { NotificationCenter.default.post(name:Notification.Name("RPGRestoreAudio"),object:nil) } label: { Image(systemName:"speaker.wave.2") }
                     Button { NotificationCenter.default.post(name:Notification.Name("RPGShowKeyboard"),object:nil) } label: { Image(systemName:"keyboard") }
                 }.font(.caption.bold()).padding(8).background(.black.opacity(0.75)).cornerRadius(10).foregroundStyle(.yellow)
-                if editing, let index = controls.firstIndex(where:{$0.id == selected}) {
+    }
+    private func editor(_ index: Int) -> some View {
                     VStack(alignment:.leading,spacing:6) {
                         TextField("Label",text:$controls[index].label)
                         ForEach(0..<controls[index].keys.count,id:\.self) { i in
@@ -449,6 +454,18 @@ private struct ControllerOverlay: View {
                             Button("Remove",role:.destructive) { controls.remove(at:index); selected=nil; save() }
                         }
                     }.font(.caption).padding(10).frame(width:220).background(.black.opacity(0.95)).cornerRadius(10).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.trailing).padding(.trailing,12)
+    }
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .top) {
+                if !hidden || editing {
+                    ForEach($controls) { binding in
+                        controlView(binding, canvas: geo.size)
+                    }
+                }
+                toolbar
+                if editing, let index = controls.firstIndex(where: { $0.id == selected }) {
+                    editor(index)
                 }
             }
         }
