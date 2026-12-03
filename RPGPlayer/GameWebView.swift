@@ -25,107 +25,55 @@ struct GameWebView: UIViewRepresentable {
             source: """
 
             window.isIOSPlayer = true;
-
             (function() {
-                var messages = [];
-                var panel;
-
-                function report(message) {
-                    messages.push(String(message));
-
-                    if (!document.body) return;
-
-                    if (!panel) {
-                        panel = document.createElement('pre');
-                        panel.style.cssText =
-                            'position:fixed;top:45px;left:10px;right:10px;' +
-                            'max-height:75vh;overflow:auto;' +
-                            'background:rgba(0,0,0,0.92);color:#00ff88;' +
-                            'padding:12px;font-size:12px;' +
-                            'white-space:pre-wrap;z-index:2147483647;';
-                        document.body.appendChild(panel);
+                function viewport() {
+                    var meta = document.querySelector('meta[name="viewport"]');
+                    if (!meta) {
+                        meta = document.createElement('meta');
+                        meta.name = 'viewport';
+                        document.head.appendChild(meta);
                     }
-
-                    panel.textContent = messages.slice(-25).join('\\n');
+                    meta.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
                 }
-
+                function fit() {
+                    if (!window.Graphics || !Graphics._canvas || !Graphics._width || !Graphics._height) return;
+                    var scale = Math.min(window.innerWidth / Graphics._width, window.innerHeight / Graphics._height);
+                    if (!isFinite(scale) || scale <= 0) return;
+                    Graphics._realScale = scale;
+                    [Graphics._canvas, Graphics._upperCanvas, Graphics._video, Graphics._errorPrinter].forEach(function(el) {
+                        if (!el) return;
+                        el.style.setProperty('width', Graphics._width * scale + 'px', 'important');
+                        el.style.setProperty('height', Graphics._height * scale + 'px', 'important');
+                        el.style.setProperty('position', 'absolute', 'important');
+                        el.style.setProperty('inset', '0', 'important');
+                        el.style.setProperty('margin', 'auto', 'important');
+                    });
+                }
+                function install() {
+                    viewport();
+                    if (!window.Graphics || !Graphics._canvas) return;
+                    if (!Graphics._iosFitInstalled) {
+                        var original = Graphics._updateRealScale;
+                        Graphics._updateRealScale = function() {
+                            if (original) original.apply(this, arguments);
+                            this._realScale = Math.min(window.innerWidth / this._width, window.innerHeight / this._height);
+                        };
+                        var update = Graphics._updateAllElements;
+                        Graphics._updateAllElements = function() {
+                            if (update) update.apply(this, arguments);
+                            fit();
+                        };
+                        Graphics._iosFitInstalled = true;
+                    }
+                    fit();
+                }
+                document.addEventListener('DOMContentLoaded', viewport);
+                window.addEventListener('resize', install);
+                window.addEventListener('orientationchange', function() { setTimeout(install, 300); });
+                setInterval(install, 500);
                 window.addEventListener('error', function(e) {
-                    if (e.target && e.target !== window) {
-                        report('RESOURCE FAILED: ' +
-                            (e.target.src || e.target.href || e.target.tagName));
-                    } else {
-                        report('JS ERROR: ' + e.message +
-                            ' at ' + e.filename + ':' + e.lineno);
-                    }
+                    console.warn('RPG Player:', e.message || (e.target && e.target.src));
                 }, true);
-
-                window.addEventListener('unhandledrejection', function(e) {
-                    report('PROMISE ERROR: ' + String(e.reason));
-                });
-
-                var originalSend = XMLHttpRequest.prototype.send;
-
-                XMLHttpRequest.prototype.send = function() {
-                    this.addEventListener('load', function() {
-                        if (this.status >= 400) {
-                            report('HTTP ' + this.status + ': ' +
-                                this.responseURL);
-                        }
-                    });
-
-                    this.addEventListener('error', function() {
-                        report('NETWORK ERROR: ' + this.responseURL);
-                    });
-
-                    return originalSend.apply(this, arguments);
-                };
-
-                document.addEventListener('DOMContentLoaded', function() {
-                    report('HTML loaded');
-                    report('URL: ' + location.href);
-                });
-
-                window.addEventListener('load', function() {
-                    report('Window loaded');
-                    report('PluginManager: ' + typeof PluginManager);
-                    report('SceneManager: ' + typeof SceneManager);
-                    report('PIXI: ' + typeof PIXI);
-                });
-
-                setTimeout(function() {
-                    report('Startup check after 10 seconds');
-
-                    fetch('/js/libs/pixi.js')
-                        .then(function(response) {
-                            report('PIXI HTTP status: ' + response.status);
-                            report('PIXI MIME: ' +
-                                response.headers.get('content-type'));
-                            return response.text();
-                        })
-                        .then(function(body) {
-                            report('PIXI length: ' + body.length);
-                            report('PIXI content: ' + body.slice(0, 150));
-                        })
-                        .catch(function(error) {
-                            report('PIXI FETCH FAILED: ' + error.message);
-                        });
-
-
-                    if (typeof DataManager !== 'undefined') {
-                        try {
-                            report('Database ready: ' +
-                                DataManager.isDatabaseLoaded());
-                        } catch (e) {
-                            report('DATABASE ERROR: ' + e.message);
-                        }
-                    }
-
-                    if (typeof SceneManager !== 'undefined') {
-                        report('Current scene: ' +
-                            (SceneManager._scene ?
-                            SceneManager._scene.constructor.name : 'none'));
-                    }
-                }, 10000);
             })();
 
             """,
