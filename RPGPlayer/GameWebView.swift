@@ -155,10 +155,17 @@ struct GameWebView: UIViewRepresentable {
                     fit();
                 }
                 function unlockAudio() {
-                    if (window.WebAudio && WebAudio._context && WebAudio._context.state === 'suspended') {
-                        WebAudio._context.resume().catch(function(){});
+                    if (window.WebAudio && WebAudio._context && WebAudio._context.state !== 'running') {
+                        WebAudio._context.resume().then(function(){log('Audio context '+WebAudio._context.state);}).catch(function(e){log('Audio resume '+e);});
                     }
                 }
+                window.rpgResumeAudio = function() {
+                    unlockAudio();
+                    if (window.WebAudio && typeof WebAudio._onShow === 'function') WebAudio._onShow();
+                    if (window.Html5Audio && typeof Html5Audio._onShow === 'function') Html5Audio._onShow();
+                };
+                document.addEventListener('visibilitychange',function(){if(!document.hidden)window.rpgResumeAudio();});
+                window.addEventListener('pageshow',window.rpgResumeAudio);
                 document.addEventListener('touchstart', unlockAudio, true);
                 document.addEventListener('click', unlockAudio, true);
                 var keyCodes = {backspace:[8,'Backspace','Backspace'],ok:[13,'Enter','Enter'],escape:[27,'Escape','Escape'],up:[38,'ArrowUp','ArrowUp'],down:[40,'ArrowDown','ArrowDown'],left:[37,'ArrowLeft','ArrowLeft'],right:[39,'ArrowRight','ArrowRight']};
@@ -169,6 +176,7 @@ struct GameWebView: UIViewRepresentable {
                     (document.activeElement || document.body || document).dispatchEvent(event);
                 }
                 window.rpgPress = function(key) {
+                    unlockAudio();
                     var spec = keyCodes[key]; if (!spec || !window.Input) return;
                     var scene = window.SceneManager && SceneManager._scene;
                     var nameWindow = scene && scene.children && scene.children.find(function(w){
@@ -204,6 +212,7 @@ struct GameWebView: UIViewRepresentable {
                         (message.pause || message._textState)) {
                         if (window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput) return;
                         if (!message.pause && message._textState) {
+                            message._waitCount = 0;
                             message._showFast = true;
                             message.updateMessage();
                         }
@@ -306,6 +315,8 @@ struct GameWebView: UIViewRepresentable {
 
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.gameInput(_:)), name: Notification.Name("RPGGameInput"), object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.keyboardText(_:)), name: Notification.Name("RPGKeyboardText"), object: nil)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.resumeGameAudio), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.audioInterrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
@@ -479,6 +490,24 @@ struct GameWebView: UIViewRepresentable {
 
         let server = HttpServer()
         weak var webView: WKWebView?
+
+        @objc func resumeGameAudio() {
+            do {
+                try AVAudioSession.sharedInstance().setActive(true)
+            } catch {
+                print("Audio session resume failed:", error)
+            }
+            webView?.evaluateJavaScript("window.rpgResumeAudio && window.rpgResumeAudio()", completionHandler: nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.webView?.evaluateJavaScript("window.rpgResumeAudio && window.rpgResumeAudio()", completionHandler: nil)
+            }
+        }
+
+        @objc func audioInterrupted(_ notification: Notification) {
+            guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            DispatchQueue.main.async { [weak self] in self?.resumeGameAudio() }
+        }
 
         @objc func gameInput(_ notification: Notification) {
             guard let key = notification.object as? String, ["up","down","left","right","ok","escape","backspace"].contains(key) else { return }
