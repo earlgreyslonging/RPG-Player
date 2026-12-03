@@ -24,11 +24,29 @@ struct GameWebView: UIViewRepresentable {
             name: "gameError"
         )
 
+        let folder = gameURL.deletingLastPathComponent()
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+        var extensions = Set<String>()
+        while let file = files?.nextObject() as? URL {
+            extensions.insert(file.pathExtension.lowercased())
+        }
+        let preferOgg = extensions.contains("rpgmvo") && !extensions.contains("rpgmvm") || extensions.contains("ogg") && !extensions.contains("m4a")
+        let preferWebM = extensions.contains("webm") && !extensions.contains("mp4")
         let script = WKUserScript(
             source: """
 
             window.isIOSPlayer = true;
             (function() {
+                function mediaCompatibility() {
+                    if (\(preferOgg ? "true" : "false") && window.AudioManager) {
+                        AudioManager.audioFileExt = function(){return '.ogg';};
+                    }
+                    if (\(preferWebM ? "true" : "false")) {
+                        if (window.Graphics) Graphics.videoFileExt = function(){return '.webm';};
+                        if (window.Game_Interpreter) Game_Interpreter.prototype.videoFileExt = function(){return '.webm';};
+                    }
+                }
+                window.addEventListener('load', mediaCompatibility, true);
                 function viewport() {
                     var meta = document.querySelector('meta[name="viewport"]');
                     if (!meta) {
@@ -43,6 +61,14 @@ struct GameWebView: UIViewRepresentable {
                     var scale = Math.min(window.innerWidth / Graphics._width, window.innerHeight / Graphics._height);
                     if (!isFinite(scale) || scale <= 0) return;
                     Graphics._realScale = scale;
+                    Graphics.pageToCanvasX = function(x) {
+                        var r = this._canvas.getBoundingClientRect();
+                        return Math.round((x - window.scrollX - r.left) * this._width / r.width);
+                    };
+                    Graphics.pageToCanvasY = function(y) {
+                        var r = this._canvas.getBoundingClientRect();
+                        return Math.round((y - window.scrollY - r.top) * this._height / r.height);
+                    };
                     [Graphics._canvas, Graphics._upperCanvas, Graphics._video, Graphics._errorPrinter].forEach(function(el) {
                         if (!el) return;
                         el.style.setProperty('width', Graphics._width * scale + 'px', 'important');
@@ -54,6 +80,7 @@ struct GameWebView: UIViewRepresentable {
                 }
                 function install() {
                     viewport();
+                    mediaCompatibility();
                     if (!window.Graphics || !Graphics._canvas) return;
                     if (!Graphics._iosFitInstalled) {
                         var original = Graphics._updateRealScale;
@@ -211,6 +238,8 @@ struct GameWebView: UIViewRepresentable {
                 "webp": "image/webp",
                 "gif": "image/gif",
                 "svg": "image/svg+xml",
+                "rpgmvo": "application/octet-stream",
+                "rpgmvm": "application/octet-stream",
                 "ogg": "audio/ogg",
                 "m4a": "audio/mp4",
                 "mp3": "audio/mpeg",
