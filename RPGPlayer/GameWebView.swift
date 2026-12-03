@@ -164,6 +164,15 @@ struct GameWebView: UIViewRepresentable {
                 var inputQueue = [];
                 window.rpgPress = function(key) {
                     if (!window.Input || !Input._currentState) return;
+                    var scene = window.SceneManager && SceneManager._scene;
+                    if (key === 'ok' && window.Scene_Title && scene instanceof Scene_Title) {
+                        var menu = scene._commandWindow;
+                        if (menu && menu.active && menu.index() >= 0 && typeof menu.processOk === 'function') {
+                            log('Native title confirm: '+menu.currentSymbol());
+                            menu.processOk();
+                            return;
+                        }
+                    }
                     inputQueue.push(key);
                     log('Native input '+key);
                 };
