@@ -181,8 +181,21 @@ struct GameWebView: UIViewRepresentable {
                     var proto = Window_Selectable.prototype;
                     if (typeof proto.MoveMouseCursor !== 'function' || proto.MoveMouseCursor._iosFixed) return;
                     var fixed = function() {
-                        // Standard RPG Maker processTouch handles actual touches.
-                        // Do not synthesize a touch on every window update.
+                        if (!this.isOpenAndActive() || !this.MouseInsideWindow()) return;
+                        if (TouchInput.isTriggered()) {
+                            var x = this.canvasToLocalX(TouchInput.x);
+                            var y = this.canvasToLocalY(TouchInput.y);
+                            var hit = this.hitTest(x,y);
+                            if (hit >= 0) {
+                                this.select(hit);
+                                if (this.isTouchOkEnabled()) {
+                                    log('Touch confirm index='+hit);
+                                    this.processOk();
+                                }
+                            }
+                        } else if (TouchInput.isMoved()) {
+                            this.onTouch(false);
+                        }
                     };
                     fixed._iosFixed = true;
                     proto.MoveMouseCursor = fixed;
