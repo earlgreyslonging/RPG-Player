@@ -5,6 +5,9 @@ struct ContentView: View {
     @StateObject private var library = GameLibrary()
 
     @State private var showImporter = false
+    @State private var showKeyboard = false
+    @State private var keyboardText = ""
+    @FocusState private var keyboardFocused: Bool
     @State private var selectedGame: RPGGame?
     @State private var gameToDelete: RPGGame?
     @State private var showDeleteConfirmation = false
@@ -27,6 +30,13 @@ struct ContentView: View {
                 .cornerRadius(9)
         }
         .buttonStyle(.plain)
+    }
+
+    private func sendKeyboardText() {
+        NotificationCenter.default.post(name: Notification.Name("RPGKeyboardText"), object: keyboardText)
+        keyboardText = ""
+        keyboardFocused = false
+        showKeyboard = false
     }
 
     var body: some View {
@@ -197,7 +207,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Touch build 04")
+                    Text("Offline • No subscriptions • Keyboard build 05")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)
@@ -276,11 +286,42 @@ struct ContentView: View {
                             HStack(spacing: 3) { gameKey("◀", "left"); gameKey("▼", "down"); gameKey("▶", "right") }
                         }
                         Spacer()
+                        Button {
+                            showKeyboard.toggle()
+                            keyboardFocused = showKeyboard
+                        } label: {
+                            Image(systemName: "keyboard").foregroundStyle(gold).padding(12).background(Color.black.opacity(0.8)).cornerRadius(9)
+                        }
                         gameKey("Back", "escape")
                         gameKey("OK", "ok")
                     }
                 }
                 .padding(12)
+                .overlay(alignment: .bottom) {
+                    if showKeyboard {
+                        VStack(spacing: 8) {
+                            HStack {
+                                TextField("Type character name", text: $keyboardText)
+                                    .textFieldStyle(.roundedBorder)
+                                    .focused($keyboardFocused)
+                                    .autocorrectionDisabled()
+                                    .onSubmit { sendKeyboardText() }
+                                Button("Send") { sendKeyboardText() }
+                                Button("Hide") { keyboardFocused = false; showKeyboard = false }
+                            }
+                            HStack {
+                                gameKey("↑", "up")
+                                gameKey("↓", "down")
+                                gameKey("←", "left")
+                                gameKey("→", "right")
+                                gameKey("Enter", "ok")
+                                gameKey("Esc", "escape")
+                                gameKey("⌫", "backspace")
+                            }
+                        }.padding(10).background(Color.black).foregroundStyle(gold)
+                        .onAppear { keyboardFocused = true }
+                    }
+                }
 
                 Button {
                     NotificationCenter.default.post(name: Notification.Name("RPGCollectDiagnostics"), object: nil)
