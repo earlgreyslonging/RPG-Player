@@ -100,7 +100,7 @@ struct ContentView: View {
                             width: w, height: h)
         let source = playFrame.isEmpty ? measuredPlayFrame : playFrame
         return TimelineView(.animation(paused: launchPhase != 1)) { timeline in
-            let t = launchPhase >= 5 ? 2.38 : max(0, timeline.date.timeIntervalSince(launchStart))
+            let t = launchPhase == 0 ? 0 : launchPhase >= 5 ? 2.38 : max(0, timeline.date.timeIntervalSince(launchStart))
             let press = min(1, t / 0.12)
             let expand = min(1, max(0, (t - 0.12) / 0.78))
             let shrink = min(1, max(0, (t - 0.90) / 1.008))
@@ -135,12 +135,6 @@ struct ContentView: View {
                     }
                     .frame(width: max(1,rect.width), height: max(1,rect.height))
                     .position(x: rect.midX, y: rect.midY)
-            if launchPhase >= 5 { cover(game).transition(.opacity) }
-                    else if launchPhase <= 1 { Label("Play", systemImage: "play.fill").font(.headline).foregroundStyle(.black) }
-                }
-                .frame(width: max(1,rect.width), height: max(1,rect.height))
-                .scaleEffect(factor)
-                .position(x: rect.midX, y: rect.midY)
             if reveal > 0 {
                 VStack(alignment: landscape ? .leading : .center, spacing: 12) {
                     Text(titleFor(game)).font(.title2.bold()).multilineTextAlignment(landscape ? .leading : .center)
