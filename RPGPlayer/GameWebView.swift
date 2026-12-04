@@ -317,6 +317,16 @@ struct GameWebView: UIViewRepresentable {
                     if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
                         choice = scene._windowLayer.children.find(function(w){return w instanceof Window_ChoiceList && w.active;});
                     }
+                    if(mapEscape && window.$gameSystem && window.$gameMessage && window.$gameMap){
+                        var busy=$gameMessage.isBusy(), enabled=$gameSystem.isMenuEnabled();
+                        log('Map Back enabled='+enabled+' busy='+busy+' event='+$gameMap.isEventRunning());
+                        if(enabled && (busy || !$gameMap.isEventRunning()) && scene.isActive() && !SceneManager.isSceneChanging()){
+                            if(busy && choice && choice.active && $gameTemp.setLastSelectedChoice) $gameTemp.setLastSelectedChoice(choice.index());
+                            scene.callMenu();
+                            log('Original game menu called');
+                            return true;
+                        }
+                    }
                     if (!mapEscape && choice && choice.active && choice.isOpen() && choice.visible && choice.maxItems() > 0) {
                         var methods = {ok:'processOk',escape:'processCancel',up:'cursorUp',down:'cursorDown',left:'cursorLeft',right:'cursorRight'};
                         var method = methods[key];
