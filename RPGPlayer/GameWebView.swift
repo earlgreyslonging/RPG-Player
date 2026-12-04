@@ -159,10 +159,43 @@ struct GameWebView: UIViewRepresentable {
                         WebAudio._context.resume().then(function(){log('Audio context '+WebAudio._context.state);}).catch(function(e){log('Audio resume '+e);});
                     }
                 }
-                window.rpgResumeAudio = function() {
-                    unlockAudio();
-                    if (window.WebAudio && typeof WebAudio._onShow === 'function') WebAudio._onShow();
-                    if (window.Html5Audio && typeof Html5Audio._onShow === 'function') Html5Audio._onShow();
+                var audioRecoveryBusy = false;
+                window.rpgResumeAudio = function(force) {
+                    if(document.hidden || audioRecoveryBusy) return;
+                    var wa=window.WebAudio, ctx=wa && wa._context;
+                    if(!ctx) return;
+                    audioRecoveryBusy=true;
+                    var before=ctx.currentTime;
+                    var resume;
+                    try { resume=ctx.resume(); } catch(e) { resume=Promise.reject(e); }
+                    function restoreGain(){
+                        try {
+                            if(typeof wa._onShow==='function') wa._onShow();
+                            if(window.Html5Audio && typeof Html5Audio._onShow==='function') Html5Audio._onShow();
+                            if(wa._masterGainNode){
+                                var gain=wa._masterGainNode.gain;
+                                gain.cancelScheduledValues(ctx.currentTime);
+                                gain.setValueAtTime(typeof wa._masterVolume==='number'?wa._masterVolume:1,ctx.currentTime);
+                            }
+                        } catch(e){log('Audio gain recovery: '+e);}
+                    }
+                    restoreGain();
+                    Promise.resolve(resume).then(restoreGain).catch(function(e){log('Audio resume: '+e);});
+                    setTimeout(function(){
+                        audioRecoveryBusy=false;
+                        if(document.hidden)return;
+                        restoreGain();
+                        log('Audio recovery: '+ctx.state+' clock '+(ctx.currentTime-before).toFixed(3));
+                        if(force===true && window.AudioManager){
+                            try {
+                                var a=AudioManager;
+                                var bgm=a.saveBgm && a.saveBgm(), bgs=a.saveBgs && a.saveBgs();
+                                if(bgm && bgm.name){a.stopBgm();a.playBgm(bgm,bgm.pos||0);}
+                                if(bgs && bgs.name){a.stopBgs();a.playBgs(bgs,bgs.pos||0);}
+                                log('Audio tracks restarted');
+                            }catch(e){log('Audio track recovery: '+e);}
+                        }
+                    },400);
                 };
                 document.addEventListener('visibilitychange',function(){if(!document.hidden)window.rpgResumeAudio();});
                 window.addEventListener('pageshow',window.rpgResumeAudio);
@@ -343,7 +376,7 @@ struct GameWebView: UIViewRepresentable {
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.gameInput(_:)), name: Notification.Name("RPGGameInput"), object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.keyboardText(_:)), name: Notification.Name("RPGKeyboardText"), object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.resumeGameAudio), name: UIApplication.didBecomeActiveNotification, object: nil)
-        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.resumeGameAudio), name: Notification.Name("RPGRestoreAudio"), object: nil)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.forceRestoreAudio), name: Notification.Name("RPGRestoreAudio"), object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.audioInterrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         webView.isOpaque = false
         webView.backgroundColor = .black
@@ -519,8 +552,16 @@ struct GameWebView: UIViewRepresentable {
         let server = HttpServer()
         weak var webView: WKWebView?
 
+        @objc func forceRestoreAudio() {
+            resumeGameAudio()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                self?.webView?.evaluateJavaScript("window.rpgResumeAudio && window.rpgResumeAudio(true)", completionHandler: nil)
+            }
+        }
+
         @objc func resumeGameAudio() {
             do {
+                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
                 try AVAudioSession.sharedInstance().setActive(true)
             } catch {
                 print("Audio session resume failed:", error)
