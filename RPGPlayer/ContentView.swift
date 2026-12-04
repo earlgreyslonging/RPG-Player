@@ -19,6 +19,7 @@ struct ContentView: View {
     @State private var launchPhase = 0
     @State private var launchFallback = false
     @State private var playFrame = CGRect.zero
+    @State private var measuredPlayFrame = CGRect.zero
     @State private var search = ""
     @State private var favoritesOnly = false
     @State private var gridMode = true
@@ -57,6 +58,8 @@ struct ContentView: View {
     private func play(_ game: RPGGame) {
         guard launchPhase == 0 else { return }
         if detailGame == nil { detailGame = game; return }
+        guard !measuredPlayFrame.isEmpty else { return }
+        playFrame = measuredPlayFrame
         changeInfo(game) { $0.lastPlayed = Date() }
         launchFallback = false
         withAnimation(.timingCurve(0.22, 0.8, 0.2, 1, duration: 0.178)) { launchPhase = 1 }
@@ -89,6 +92,7 @@ struct ContentView: View {
         detailGame = nil
         launchPhase = 0
         playFrame = .zero
+        measuredPlayFrame = .zero
     }
     private func launchLayer(_ game: RPGGame, size: CGSize) -> some View {
         let landscape = size.width > size.height
@@ -97,7 +101,7 @@ struct ContentView: View {
         let target = CGRect(x: landscape ? size.width * 0.20 : (size.width-w)/2,
                             y: landscape ? (size.height-h)/2 : size.height*0.25,
                             width: w, height: h)
-        let source = playFrame.isEmpty ? CGRect(x: size.width*0.15, y: size.height*0.65, width: size.width*0.7, height: 50) : playFrame
+        let source = playFrame.isEmpty ? measuredPlayFrame : playFrame
         let zoom = max(max(source.midX, size.width-source.midX)*2/max(1,source.width),
                        max(source.midY, size.height-source.midY)*2/max(1,source.height)) * 1.15
         let factor: CGFloat = launchPhase == 1 ? 0.94 : launchPhase == 2 ? zoom : 1
@@ -323,7 +327,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Forward zoom build 26")
+                    Text("Offline • No subscriptions • Position-locked zoom build 27")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)
@@ -348,7 +352,7 @@ struct ContentView: View {
                         Label("Play", systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity).padding().background(gold, in: RoundedRectangle(cornerRadius: 14)).foregroundStyle(.black)
                         .opacity(launchPhase == 0 ? 1 : 0)
                         .background(GeometryReader { buttonGeo in
-                            Color.clear.preference(key: LaunchButtonFrame.self, value: buttonGeo.frame(in: .named("launchCanvas")))
+                            Color.clear.preference(key: LaunchButtonFrame.self, value: buttonGeo.frame(in: .global))
                         })
                     }
                     Button { detailGame = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { chooseCover(game) } } label: { Label("Change cover", systemImage: "photo") }
@@ -358,13 +362,17 @@ struct ContentView: View {
                 }.padding(24).frame(maxWidth: .infinity)
             }.background(Color.black).preferredColorScheme(.dark).tint(gold)
             }
-            if launchPhase < 6 {
+            if launchPhase < 6 && (!playFrame.isEmpty || !measuredPlayFrame.isEmpty) {
                 launchLayer(game, size: geo.size)
                     .opacity(launchPhase == 0 ? 0 : 1)
                     .allowsHitTesting(launchPhase > 0)
             }
-            }.coordinateSpace(name: "launchCanvas")
-             .onPreferenceChange(LaunchButtonFrame.self) { if launchPhase == 0 && !$0.isEmpty { playFrame = $0 } }
+            }.frame(width: geo.size.width, height: geo.size.height)
+             .onPreferenceChange(LaunchButtonFrame.self) { frame in
+                 guard launchPhase == 0, !frame.isEmpty else { return }
+                 let origin = geo.frame(in: .global).origin
+                 measuredPlayFrame = frame.offsetBy(dx: -origin.x, dy: -origin.y)
+             }
              .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RPGLaunchReady"))) { _ in
                  if launchPhase == 5 { withAnimation(.easeInOut(duration: 0.65)) { launchPhase = 6 } }
              }
@@ -515,7 +523,7 @@ struct ContentView: View {
 
 private struct LaunchButtonFrame: PreferenceKey {
     static var defaultValue = CGRect.zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { let next = nextValue(); if !next.isEmpty { value = next } }
 }
 private struct PadControl: Codable, Identifiable {
     var id = UUID()
