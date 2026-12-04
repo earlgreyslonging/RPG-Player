@@ -236,11 +236,14 @@ struct GameWebView: UIViewRepresentable {
                         }
                         return;
                     }
+                    if (window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput) return;
+                    // Map Escape must reach CallMenu and HideDialogueBox through the engine.
+                    var mapEscape = key === 'escape' && window.Scene_Map && scene instanceof Scene_Map;
                     var choice = scene && scene._messageWindow && scene._messageWindow._choiceWindow;
                     if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
                         choice = scene._windowLayer.children.find(function(w){return w instanceof Window_ChoiceList && w.active;});
                     }
-                    if (choice && choice.active && choice.isOpen() && choice.visible && choice.maxItems() > 0) {
+                    if (!mapEscape && choice && choice.active && choice.isOpen() && choice.visible && choice.maxItems() > 0) {
                         var methods = {ok:'processOk',escape:'processCancel',up:'cursorUp',down:'cursorDown',left:'cursorLeft',right:'cursorRight'};
                         var method = methods[key];
                         if (method && typeof choice[method] === 'function') {
@@ -273,6 +276,7 @@ struct GameWebView: UIViewRepresentable {
                         log('Single dialogue confirm');
                         return;
                     }
+                    if(mapEscape) log('Map escape menuEnabled='+!!(window.$gameSystem && $gameSystem.isMenuEnabled())+' busy='+!!(window.$gameMessage && $gameMessage.isBusy()));
                     log('Direct input '+key+' scene='+ (scene && scene.constructor.name));
                     if(keyTimers[key]) clearTimeout(keyTimers[key]);
                     Input._currentState[key]=true;
