@@ -187,6 +187,7 @@ struct GameWebView: UIViewRepresentable {
                         restoreGain();
                         log('Audio recovery: '+ctx.state+' clock '+(ctx.currentTime-before).toFixed(3));
                         var stalled=ctx.state!=='running' || ctx.currentTime-before<0.02;
+                        if(stalled && force!==true){log('Audio stalled; manual recovery required');return;}
                         if((force===true || stalled) && window.AudioManager){
                             try {
                                 var a=AudioManager;
@@ -305,6 +306,8 @@ struct GameWebView: UIViewRepresentable {
                     if(!heldKeys[key])return;
                     delete heldKeys[key];
                     emitKey('keyup',keyCodes[key]);
+                    var mapped=Input.keyMapper[keyCodes[key][0]];
+                    if(mapped) Input._currentState[mapped]=false;
                 }
                 window.rpgControl=function(key,phase){
                     var spec=keyCodes[key];if(!spec)return;
@@ -319,6 +322,9 @@ struct GameWebView: UIViewRepresentable {
                     if(handleSpecialPress(key)===true)return;
                     heldKeys[key]=Date.now();
                     emitKey('keydown',spec);
+                    var mapped=Input.keyMapper[spec[0]];
+                    if(mapped) Input._currentState[mapped]=true;
+                    if(mapped==='escape' && window.$gameSystem && window.$gameMap && window.$gameMessage) log('Escape menuEnabled='+$gameSystem.isMenuEnabled()+' eventRunning='+$gameMap.isEventRunning()+' messageBusy='+$gameMessage.isBusy());
                     log('Keyboard '+spec[1]+' code='+spec[0]+' mapped='+(Input.keyMapper[spec[0]]||'none'));
                     if(phase==='tap')releaseTimers[key]=setTimeout(function(){releaseKey(key);},180);
                 };
