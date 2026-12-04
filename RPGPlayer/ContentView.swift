@@ -1,5 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import PhotosUI
+import UIKit
 
 struct ContentView: View {
     @StateObject private var library = GameLibrary()
@@ -13,6 +15,90 @@ struct ContentView: View {
     @State private var showDeleteConfirmation = false
     @State private var showError = false
     @State private var errorMessage = ""
+
+    @State private var search = ""
+    @State private var favoritesOnly = false
+    @State private var gridMode = true
+    @State private var detailGame: RPGGame?
+    @State private var artworkGame: RPGGame?
+    @State private var photo: PhotosPickerItem?
+    @State private var showPhotos = false
+    @State private var renameGame: RPGGame?
+    @State private var newTitle = ""
+    @AppStorage("library.metadata.v1") private var metadataData = Data()
+    private struct Metadata: Codable {
+        var title: String? = nil
+        var favorite = false
+        var lastPlayed: Date? = nil
+    }
+    private var metadata: [String: Metadata] {
+        (try? JSONDecoder().decode([String: Metadata].self, from: metadataData)) ?? [:]
+    }
+    private func info(_ game: RPGGame) -> Metadata { metadata[game.id.uuidString] ?? Metadata() }
+    private func changeInfo(_ game: RPGGame, _ change: (inout Metadata) -> Void) {
+        var all = metadata
+        var value = info(game)
+        change(&value)
+        all[game.id.uuidString] = value
+        if let data = try? JSONEncoder().encode(all) { metadataData = data }
+    }
+    private func titleFor(_ game: RPGGame) -> String { info(game).title ?? game.name }
+    private func coverURL(_ game: RPGGame) -> URL {
+        library.root.appendingPathComponent(game.id.uuidString).appendingPathComponent(".rpgplayer-cover.jpg")
+    }
+    private var visibleGames: [RPGGame] {
+        library.games.filter { game in
+            (!favoritesOnly || info(game).favorite) && (search.isEmpty || titleFor(game).localizedCaseInsensitiveContains(search))
+        }
+    }
+    private func play(_ game: RPGGame) {
+        changeInfo(game) { $0.lastPlayed = Date() }
+        detailGame = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { selectedGame = game }
+    }
+    private func cover(_ game: RPGGame) -> some View {
+        GeometryReader { geo in
+            ZStack {
+                LinearGradient(colors: [Color(white: 0.19), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+                if let image = UIImage(contentsOfFile: coverURL(game).path) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundStyle(gold)
+                        Text(titleFor(game)).font(.headline).multilineTextAlignment(.center).padding(8)
+                    }
+                }
+            }.frame(width: geo.size.width, height: geo.size.height).clipped()
+        }.clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+    private func editTitle(_ game: RPGGame) {
+        newTitle = titleFor(game)
+        renameGame = game
+    }
+    private func chooseCover(_ game: RPGGame) {
+        artworkGame = game
+        photo = nil
+        showPhotos = true
+    }
+    private func tile(_ game: RPGGame) -> some View {
+        Button { detailGame = game } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                cover(game).aspectRatio(2.0/3.0, contentMode: .fit)
+                    .overlay(alignment: .topTrailing) {
+                        if info(game).favorite { Image(systemName: "heart.fill").foregroundStyle(gold).padding(9).background(.black.opacity(0.65), in: Circle()).padding(6) }
+                    }
+                Text(titleFor(game)).font(.headline).lineLimit(2)
+                Text("Installed").font(.caption).foregroundStyle(.gray)
+            }.foregroundStyle(.white)
+        }.buttonStyle(.plain)
+        .contextMenu {
+            Button("Play", systemImage: "play.fill") { play(game) }
+            Button("Change cover", systemImage: "photo") { chooseCover(game) }
+            Button("Rename", systemImage: "pencil") { editTitle(game) }
+            Button(info(game).favorite ? "Remove favorite" : "Favorite", systemImage: "heart") { changeInfo(game) { $0.favorite.toggle() } }
+            Button("Delete", systemImage: "trash", role: .destructive) { gameToDelete = game; showDeleteConfirmation = true }
+        }
+    }
 
     private let gold = Color(
         red: 1.0,
@@ -106,83 +192,38 @@ struct ContentView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 30)
 
-                    // MARK: - Game Library
-
-                    if library.games.isEmpty {
+                    HStack {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.gray)
+                        TextField("Search your library", text: $search)
+                        Button { gridMode.toggle() } label: { Image(systemName: gridMode ? "list.bullet" : "square.grid.2x2").foregroundStyle(gold) }
+                    }.padding(12).background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12)).padding(.horizontal, 20)
+                    HStack {
+                        Button("All games") { favoritesOnly = false }.tint(favoritesOnly ? .gray : gold)
+                        Button("Favorites") { favoritesOnly = true }.tint(favoritesOnly ? gold : .gray)
                         Spacer()
-
-                        VStack(spacing: 15) {
-                            Image(systemName: "gamecontroller")
-                                .font(.system(size: 65))
-                                .foregroundStyle(gold)
-
-                            Text("No games imported")
-                                .font(.headline)
-                                .foregroundStyle(.white)
-
-                            Text("Import an RPG Maker game ZIP to begin.")
-                                .font(.subheadline)
-                                .foregroundStyle(.gray)
-                                .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 20)
-
-                        Spacer()
-
-                    } else {
-                        ScrollView {
+                        Text("\(visibleGames.count) games").font(.caption).foregroundStyle(.gray)
+                    }.buttonStyle(.bordered).padding(.horizontal, 20)
+                    ScrollView {
+                        if visibleGames.isEmpty {
+                            Text("No games to display").foregroundStyle(.gray).padding(40)
+                        } else if gridMode {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16)], spacing: 20) {
+                                ForEach(visibleGames) { game in tile(game) }
+                            }.padding(.horizontal, 20)
+                        } else {
                             VStack(spacing: 12) {
-                                ForEach(library.games) { game in
-                                    HStack(spacing: 14) {
-
-                                        Image(
-                                            systemName: "gamecontroller.fill"
-                                        )
-                                        .font(.system(size: 24))
-                                        .foregroundStyle(gold)
-
-                                        Text(game.name)
-                                            .font(.headline)
-                                            .foregroundStyle(.white)
-
-                                        Spacer()
-
-                                        Button {
-                                            selectedGame = game
-                                        } label: {
-                                            Image(systemName: "play.fill")
-                                                .font(.system(size: 20))
-                                                .foregroundStyle(gold)
-                                                .padding(10)
-                                        }
-
-                                        Button {
-                                            gameToDelete = game
-                                            showDeleteConfirmation = true
-                                        } label: {
-                                            Image(systemName: "trash")
-                                                .foregroundStyle(.gray)
-                                                .padding(10)
-                                        }
-                                    }
-                                    .padding()
-                                    .background(
-                                        Color.white.opacity(0.06)
-                                    )
-                                    .cornerRadius(14)
-                                    .overlay(
-                                        RoundedRectangle(
-                                            cornerRadius: 14
-                                        )
-                                        .stroke(
-                                            gold.opacity(0.15),
-                                            lineWidth: 1
-                                        )
-                                    )
+                                ForEach(visibleGames) { game in
+                                    Button { detailGame = game } label: {
+                                        HStack(spacing: 14) {
+                                            cover(game).frame(width: 64, height: 90)
+                                            Text(titleFor(game)).foregroundStyle(.white)
+                                            Spacer()
+                                            if info(game).favorite { Image(systemName: "heart.fill").foregroundStyle(gold) }
+                                            Image(systemName: "chevron.right").foregroundStyle(.gray)
+                                        }.padding(8).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                                    }.buttonStyle(.plain)
                                 }
-                            }
-                            .padding()
+                            }.padding(.horizontal, 20)
                         }
                     }
 
@@ -207,7 +248,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Universal Back build 23")
+                    Text("Offline • No subscriptions • Custom library build 24")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)
@@ -217,6 +258,47 @@ struct ContentView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .preferredColorScheme(.dark)
+
+        .sheet(item: $detailGame) { game in
+            ScrollView {
+                VStack(spacing: 18) {
+                    cover(game).frame(width: 190, height: 285)
+                    Text(titleFor(game)).font(.largeTitle.bold()).multilineTextAlignment(.center)
+                    if let date = info(game).lastPlayed { Text("Last played: " + date.formatted()).font(.caption).foregroundStyle(.gray) }
+                    Button { play(game) } label: {
+                        Label("Play", systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity).padding().background(gold, in: RoundedRectangle(cornerRadius: 14)).foregroundStyle(.black)
+                    }
+                    Button { detailGame = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { chooseCover(game) } } label: { Label("Change cover", systemImage: "photo") }
+                    Button { detailGame = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { editTitle(game) } } label: { Label("Rename game", systemImage: "pencil") }
+                    Button { changeInfo(game) { $0.favorite.toggle() } } label: { Label(info(game).favorite ? "Remove favorite" : "Add to favorites", systemImage: "heart") }
+                    Button("Close") { detailGame = nil }.foregroundStyle(.gray)
+                }.padding(24).frame(maxWidth: .infinity)
+            }.background(Color.black).preferredColorScheme(.dark).tint(gold)
+        }
+        .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .images)
+        .onChange(of: photo) { item in
+            guard let item = item, let game = artworkGame else { return }
+            Task {
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
+                    let scale = min(1, 1000 / max(image.size.width, image.size.height))
+                    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                    let resized = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+                    guard let jpeg = resized.jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
+                    try jpeg.write(to: coverURL(game), options: .atomic)
+                    changeInfo(game) { _ in }
+                    library.objectWillChange.send()
+                } catch { errorMessage = error.localizedDescription; showError = true }
+            }
+        }
+        .alert("Rename game", isPresented: Binding(get: { renameGame != nil }, set: { if !$0 { renameGame = nil } })) {
+            TextField("Game title", text: $newTitle)
+            Button("Save") {
+                if let game = renameGame { changeInfo(game) { $0.title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : newTitle } }
+                renameGame = nil
+            }
+            Button("Cancel", role: .cancel) { renameGame = nil }
+        }
 
         // MARK: - ZIP Importer
 
