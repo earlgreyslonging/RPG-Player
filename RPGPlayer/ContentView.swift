@@ -207,7 +207,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Audio device recovery build 17")
+                    Text("Offline • No subscriptions • Escape keyboard compatibility build 18")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)
