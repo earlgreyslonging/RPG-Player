@@ -186,12 +186,34 @@ struct GameWebView: UIViewRepresentable {
                         if(document.hidden)return;
                         restoreGain();
                         log('Audio recovery: '+ctx.state+' clock '+(ctx.currentTime-before).toFixed(3));
-                        if(force===true && window.AudioManager){
+                        var stalled=ctx.state!=='running' || ctx.currentTime-before<0.02;
+                        if((force===true || stalled) && window.AudioManager){
                             try {
                                 var a=AudioManager;
                                 var bgm=a.saveBgm && a.saveBgm(), bgs=a.saveBgs && a.saveBgs();
-                                if(bgm && bgm.name){a.stopBgm();a.playBgm(bgm,bgm.pos||0);}
-                                if(bgs && bgs.name){a.stopBgs();a.playBgs(bgs,bgs.pos||0);}
+                                if(stalled){
+                                    var C=window.AudioContext || window.webkitAudioContext;
+                                    if(!C)throw new Error('AudioContext unavailable');
+                                    var fresh=new C();
+                                    var master=fresh.createGain();
+                                    master.gain.value=typeof wa._masterVolume==='number'?wa._masterVolume:1;
+                                    master.connect(fresh.destination);
+                                    a.stopBgm();a.stopBgs();
+                                    if(a.stopMe)a.stopMe();
+                                    if(a.stopSe)a.stopSe();
+                                    (a._staticBuffers||[]).forEach(function(b){if(b.stop)b.stop();});
+                                    a._staticBuffers=[];
+                                    wa._context=fresh;
+                                    wa._masterGainNode=master;
+                                    wa._unlocked=false;
+                                    try{ctx.close().catch(function(){});}catch(e){}
+                                    fresh.resume().then(function(){log('New audio context '+fresh.state);}).catch(function(e){log('New audio resume '+e);});
+                                    log('Audio device context replaced');
+                                }else{
+                                    a.stopBgm();a.stopBgs();
+                                }
+                                if(bgm && bgm.name)a.playBgm(bgm,bgm.pos||0);
+                                if(bgs && bgs.name)a.playBgs(bgs,bgs.pos||0);
                                 log('Audio tracks restarted');
                             }catch(e){log('Audio track recovery: '+e);}
                         }
