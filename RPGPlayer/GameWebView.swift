@@ -240,16 +240,17 @@ struct GameWebView: UIViewRepresentable {
                     if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
                         choice = scene._windowLayer.children.find(function(w){return w instanceof Window_ChoiceList && w.active;});
                     }
-                    if (choice && choice.active && choice.isOpen() && choice._picturesChoices && choice._picturesChoices.length) {
+                    if (choice && choice.active && choice.isOpen() && choice.visible && choice.maxItems() > 0) {
                         var methods = {ok:'processOk',escape:'processCancel',up:'cursorUp',down:'cursorDown',left:'cursorLeft',right:'cursorRight'};
                         var method = methods[key];
                         if (method && typeof choice[method] === 'function') {
                             if (key === 'escape' && !choice.isCancelEnabled()) return;
-                            log('Picture choice '+key+' index='+choice.index());
+                            log('Active choice '+key+' index='+choice.index()+' count='+choice.maxItems());
                             choice[method](true);
                             return;
                         }
                     }
+                    if(key==='ok' && choice) log('Choice state active='+choice.active+' open='+choice.isOpen()+' visible='+choice.visible+' index='+choice.index()+' count='+choice.maxItems());
                     var message = scene && scene._messageWindow;
                     if (key === 'ok' && message && message.isOpen() &&
                         !(message.isAnySubWindowActive && message.isAnySubWindowActive()) &&
