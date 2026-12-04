@@ -319,9 +319,10 @@ struct GameWebView: UIViewRepresentable {
                         }
                         return true;
                     }
-                    if (window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput) return true;
+                    if (window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput) { log('Game sequence input lock: '+key); return false; }
                     // Map Escape must reach CallMenu and HideDialogueBox through the engine.
-                    var mapEscape = key === 'escape' && window.Scene_Map && scene instanceof Scene_Map;
+                    var isMap = window.Scene_Map && scene instanceof Scene_Map;
+                    var mapEscape = key === 'escape' && isMap;
                     var choice = scene && scene._messageWindow && scene._messageWindow._choiceWindow;
                     if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
                         choice = scene._windowLayer.children.find(function(w){return w instanceof Window_ChoiceList && w.active;});
@@ -341,7 +342,7 @@ struct GameWebView: UIViewRepresentable {
                             return true;
                         }
                     }
-                    if (!mapEscape && choice && choice.active && choice.isOpen() && choice.visible && choice.maxItems() > 0) {
+                    if (isMap && !mapEscape && choice && choice.active && choice.isOpen() && choice.visible && choice.maxItems() > 0) {
                         var methods = {ok:'processOk',escape:'processCancel',up:'cursorUp',down:'cursorDown',left:'cursorLeft',right:'cursorRight'};
                         var method = methods[key];
                         if (method && typeof choice[method] === 'function') {
@@ -352,7 +353,7 @@ struct GameWebView: UIViewRepresentable {
                         }
                     }
                     // Route controller input through the active selectable window's own handlers.
-                    if(scene && window.Window_Selectable && !SceneManager.isSceneChanging()){
+                    if(isMap && scene && window.Window_Selectable && !SceneManager.isSceneChanging()){
                         var windows=[];
                         function collect(node){
                             if(!node)return;
@@ -377,7 +378,7 @@ struct GameWebView: UIViewRepresentable {
                     }
                     if(key==='ok' && choice) log('Choice state active='+choice.active+' open='+choice.isOpen()+' visible='+choice.visible+' index='+choice.index()+' count='+choice.maxItems());
                     var message = scene && scene._messageWindow;
-                    if (key === 'ok' && message && message.isOpen() &&
+                    if (isMap && key === 'ok' && message && message.isOpen() &&
                         !(message.isAnySubWindowActive && message.isAnySubWindowActive()) &&
                         (message.pause || message._textState)) {
                         if (window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput) return;
@@ -419,6 +420,9 @@ struct GameWebView: UIViewRepresentable {
                     clearTimeout(releaseTimers[key]);
                     if(heldKeys[key])releaseKey(key);
                     if(handleSpecialPress(key)===true)return;
+                    if(!window.Input)return;
+                    var scene=window.SceneManager && SceneManager._scene;
+                    log('Engine input '+key+' scene='+(scene && scene.constructor.name));
                     heldKeys[key]=Date.now();
                     emitKey('keydown',spec);
                     var mapped=Input.keyMapper[spec[0]];
@@ -448,7 +452,20 @@ struct GameWebView: UIViewRepresentable {
                         setTimeout(function(){var spec=[ch.toUpperCase().charCodeAt(0),ch,''];emitKey('keydown',spec);emitKey('keypress',spec);emitKey('keyup',spec);},i*100);
                     });
                 };
-                function installInput() {}
+                function installInput() {
+                    if(!window.Input || !Input.update || Input.update._rpgFrameInput)return;
+                    var original=Input.update;
+                    var wrapped=function(){
+                        // Keep a virtual press alive until the engine actually polls it.
+                        Object.keys(heldKeys).forEach(function(key){
+                            var mapped=Input.keyMapper[keyCodes[key][0]];
+                            if(mapped)Input._currentState[mapped]=true;
+                        });
+                        return original.apply(this,arguments);
+                    };
+                    wrapped._rpgFrameInput=true;
+                    Input.update=wrapped;
+                }
                 function fixMobileHover() {
                     if (!window.Imported || !Imported.SDJB_MouseHover || !window.Window_Selectable) return;
                     var proto = Window_Selectable.prototype;
