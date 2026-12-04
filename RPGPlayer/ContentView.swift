@@ -17,6 +17,9 @@ struct ContentView: View {
     @State private var errorMessage = ""
 
     @State private var launchPhase = 0
+    @State private var launchStart = Date()
+    @State private var launchArtwork: UIImage?
+    @State private var launchReady = false
     @State private var launchFallback = false
     @State private var playFrame = CGRect.zero
     @State private var measuredPlayFrame = CGRect.zero
@@ -62,29 +65,21 @@ struct ContentView: View {
         playFrame = measuredPlayFrame
         changeInfo(game) { $0.lastPlayed = Date() }
         launchFallback = false
-        withAnimation(.timingCurve(0.22, 0.8, 0.2, 1, duration: 0.178)) { launchPhase = 1 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.178) {
-            guard launchPhase == 1 else { return }
-            withAnimation(.timingCurve(0.32, 0.6, 0.35, 1, duration: 0.84)) { launchPhase = 2 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.018) {
-            guard launchPhase == 2 else { return }
-            // Swap the fully covered viewport to the contraction geometry without a visible jump.
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { launchPhase = 3 }
-            DispatchQueue.main.async {
-                guard launchPhase == 3 else { return }
-                withAnimation(.timingCurve(0.22, 0.8, 0.2, 1, duration: 1.008)) { launchPhase = 4 }
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.05) {
-            guard launchPhase == 4 else { return }
-            withAnimation(.easeInOut(duration: 0.5)) { launchPhase = 5 }
+        launchReady = false
+        launchArtwork = UIImage(contentsOfFile: coverURL(game).path)
+        launchStart = Date()
+        launchPhase = 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.90) {
+            guard launchPhase == 1, detailGame?.id == game.id else { return }
             selectedGame = game
-            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
-                if selectedGame?.id == game.id && launchPhase == 5 { launchFallback = true }
-            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.38) {
+            guard launchPhase == 1, detailGame?.id == game.id else { return }
+            launchPhase = 5
+            if launchReady { withAnimation(.easeInOut(duration: 0.65)) { launchPhase = 6 } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 17) {
+            if selectedGame?.id == game.id && launchPhase == 5 { launchFallback = true }
         }
     }
     private func closePlayer() {
@@ -93,6 +88,8 @@ struct ContentView: View {
         launchPhase = 0
         playFrame = .zero
         measuredPlayFrame = .zero
+        launchArtwork = nil
+        launchReady = false
     }
     private func launchLayer(_ game: RPGGame, size: CGSize) -> some View {
         let landscape = size.width > size.height
@@ -102,25 +99,49 @@ struct ContentView: View {
                             y: landscape ? (size.height-h)/2 : size.height*0.25,
                             width: w, height: h)
         let source = playFrame.isEmpty ? measuredPlayFrame : playFrame
-        let zoom = max(max(source.midX, size.width-source.midX)*2/max(1,source.width),
-                       max(source.midY, size.height-source.midY)*2/max(1,source.height)) * 1.15
-        let factor: CGFloat = launchPhase == 1 ? 0.94 : launchPhase == 2 ? zoom : 1
-        let rect = launchPhase <= 2 ? source : launchPhase == 3 ? CGRect(origin: .zero, size: size) : target
-        return ZStack(alignment: .topLeading) {
-            if launchPhase >= 3 {
-                Color.black
-                cover(game).frame(width: size.width, height: size.height).scaleEffect(1.12).blur(radius: 24).opacity(0.38)
-            }
-            RoundedRectangle(cornerRadius: launchPhase == 2 || launchPhase == 3 ? 0 : 14)
-                .fill(gold)
-                .overlay {
-                    if launchPhase >= 5 { cover(game).transition(.opacity) }
+        return TimelineView(.animation(paused: launchPhase != 1)) { timeline in
+            let t = launchPhase >= 5 ? 2.38 : max(0, timeline.date.timeIntervalSince(launchStart))
+            let press = min(1, t / 0.12)
+            let expand = min(1, max(0, (t - 0.12) / 0.78))
+            let shrink = min(1, max(0, (t - 0.90) / 1.008))
+            let reveal = min(1, max(0, (t - 1.76) / 0.50))
+            let full = CGRect(origin: .zero, size: size)
+            let p = CGFloat(expand * expand * (3 - 2 * expand))
+            let q = CGFloat(1 - pow(1 - shrink, 2.2))
+            let pressed = source.insetBy(dx: source.width * 0.03 * CGFloat(press), dy: source.height * 0.03 * CGFloat(press))
+            let zoom = max(max(source.midX, size.width-source.midX)*2/max(1,source.width),
+                           max(source.midY, size.height-source.midY)*2/max(1,source.height))
+            let scale = 0.94 + (zoom - 0.94) * p
+            let expanded = CGRect(x: source.midX-source.width*scale/2, y: source.midY-source.height*scale/2, width: source.width*scale, height: source.height*scale)
+            let rect = t < 0.12 ? pressed : t < 0.90 ? expanded : CGRect(x: full.minX+(target.minX-full.minX)*q, y: full.minY+(target.minY-full.minY)*q, width: full.width+(target.width-full.width)*q, height: full.height+(target.height-full.height)*q)
+            ZStack(alignment: .topLeading) {
+                if t >= 0.90 {
+                    Color.black
+                    if let artwork = launchArtwork {
+                        Image(uiImage: artwork).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped().scaleEffect(1.12).blur(radius: 24).opacity(0.38)
+                    }
+                }
+                RoundedRectangle(cornerRadius: t < 0.12 ? 14 : t < 0.90 ? 14*(1-p) : 14*q)
+                    .fill(gold)
+                    .overlay {
+                        if let artwork = launchArtwork {
+                            Image(uiImage: artwork).resizable().scaledToFill().frame(width: max(1,rect.width), height: max(1,rect.height)).clipped().clipShape(RoundedRectangle(cornerRadius: 14*q)).opacity(reveal)
+                        } else if reveal > 0 {
+                            cover(game).opacity(reveal)
+                        }
+                    }
+                    .overlay {
+                        if t < 0.12 { Label("Play", systemImage: "play.fill").font(.headline).foregroundStyle(.black) }
+                    }
+                    .frame(width: max(1,rect.width), height: max(1,rect.height))
+                    .position(x: rect.midX, y: rect.midY)
+            if launchPhase >= 5 { cover(game).transition(.opacity) }
                     else if launchPhase <= 1 { Label("Play", systemImage: "play.fill").font(.headline).foregroundStyle(.black) }
                 }
                 .frame(width: max(1,rect.width), height: max(1,rect.height))
                 .scaleEffect(factor)
                 .position(x: rect.midX, y: rect.midY)
-            if launchPhase >= 5 {
+            if reveal > 0 {
                 VStack(alignment: landscape ? .leading : .center, spacing: 12) {
                     Text(titleFor(game)).font(.title2.bold()).multilineTextAlignment(landscape ? .leading : .center)
                     HStack(spacing: 8) { ProgressView().tint(.white); Text("Starting your game…").font(.subheadline).foregroundStyle(.white.opacity(0.75)) }
@@ -131,9 +152,10 @@ struct ContentView: View {
                 }
                 .frame(width: landscape ? size.width*0.42 : size.width*0.85, alignment: landscape ? .leading : .center)
                 .position(x: landscape ? target.maxX + size.width*0.23 : size.width/2, y: landscape ? size.height/2 : target.maxY+85)
-                .transition(.opacity)
+                .opacity(reveal)
             }
-        }.frame(width:size.width,height:size.height).clipped()
+            }.frame(width:size.width,height:size.height).clipped()
+        }
     }
     private func cover(_ game: RPGGame) -> some View {
         GeometryReader { geo in
@@ -327,7 +349,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Position-locked zoom build 27")
+                    Text("Offline • No subscriptions • Continuous launch build 28")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)
@@ -342,7 +364,7 @@ struct ContentView: View {
             GeometryReader { geo in
             ZStack {
             if selectedGame != nil { player(game) }
-            if launchPhase < 3 {
+            if launchPhase < 5 {
             ScrollView {
                 VStack(spacing: 18) {
                     cover(game).frame(width: 190, height: 285)
@@ -374,6 +396,7 @@ struct ContentView: View {
                  measuredPlayFrame = frame.offsetBy(dx: -origin.x, dy: -origin.y)
              }
              .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RPGLaunchReady"))) { _ in
+                 launchReady = true
                  if launchPhase == 5 { withAnimation(.easeInOut(duration: 0.65)) { launchPhase = 6 } }
              }
             }.ignoresSafeArea().background(Color.black).interactiveDismissDisabled(launchPhase > 0)
