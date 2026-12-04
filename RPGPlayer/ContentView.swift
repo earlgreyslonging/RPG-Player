@@ -207,7 +207,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Custom controller build 12")
+                    Text("Offline • No subscriptions • Docked controller settings build 13")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)
@@ -350,6 +350,7 @@ private struct ControllerOverlay: View {
     let profile: String
     @State private var controls: [PadControl] = []
     @State private var editing = false
+    @State private var settingsExpanded = true
     @State private var hidden = false
     @State private var selected: UUID?
     @State private var held: [UUID: Set<String>] = [:]
@@ -429,12 +430,13 @@ private struct ControllerOverlay: View {
     }
     private var toolbar: some View {
                 HStack {
-                    Button(editing ? "Done" : "Edit") { editing.toggle(); save() }
+                    Button(editing ? "Done" : "Edit") { editing.toggle(); if editing { settingsExpanded = true }; save() }
                     Button(hidden ? "Show" : "Hide") { hidden.toggle() }
                     if editing {
                         Button("+ Key") { let c = PadControl(label:"Z",keys:["z"],x:0.5,y:0.5); controls.append(c); selected=c.id }
                         Button("+ D-pad") { let c = PadControl(label:"D-pad",keys:["up","left","right","down"],x:0.3,y:0.5,size:144,pad:true); controls.append(c); selected=c.id }
                         Button("Reset") { controls=defaults(); selected=nil; save() }
+                        Button { settingsExpanded.toggle() } label: { Image(systemName: settingsExpanded ? "chevron.up" : "slider.horizontal.3") }.accessibilityLabel(settingsExpanded ? "Collapse settings" : "Expand settings")
                     }
                     Button { NotificationCenter.default.post(name:Notification.Name("RPGRestoreAudio"),object:nil) } label: { Image(systemName:"speaker.wave.2") }
                     Button { NotificationCenter.default.post(name:Notification.Name("RPGShowKeyboard"),object:nil) } label: { Image(systemName:"keyboard") }
@@ -454,7 +456,7 @@ private struct ControllerOverlay: View {
                             Button("Duplicate") { var copy=controls[index]; copy.id=UUID(); copy.x=min(0.9,copy.x+0.08); controls.append(copy); selected=copy.id }
                             Button("Remove",role:.destructive) { controls.remove(at:index); selected=nil; save() }
                         }
-                    }.font(.caption).padding(10).frame(width:220).background(.black.opacity(0.95)).cornerRadius(10).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.trailing).padding(.trailing,12)
+                    }.font(.caption).padding(10).frame(maxWidth:340).background(.black.opacity(0.95)).cornerRadius(10)
     }
     var body: some View {
         GeometryReader { geo in
@@ -464,10 +466,25 @@ private struct ControllerOverlay: View {
                         controlView(binding, canvas: geo.size)
                     }
                 }
-                toolbar
-                if editing, let index = controls.firstIndex(where: { $0.id == selected }) {
-                    editor(index)
+                VStack(spacing: 3) {
+                    toolbar
+                    if editing && settingsExpanded {
+                        if let index = controls.firstIndex(where: { $0.id == selected }) {
+                            ScrollView {
+                                editor(index)
+                            }
+                            .frame(maxWidth: 340, maxHeight: min(geo.size.height * 0.65, 280))
+                            .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text("Select a control to configure it")
+                                .font(.caption)
+                                .padding(8)
+                                .background(.black.opacity(0.85))
+                                .cornerRadius(8)
+                        }
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .onAppear { if let data=UserDefaults.standard.data(forKey:storage), let saved=try? JSONDecoder().decode([PadControl].self,from:data) { controls=saved } else { controls=defaults() } }
