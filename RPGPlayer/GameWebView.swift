@@ -401,39 +401,52 @@ struct GameWebView: UIViewRepresentable {
                     }
                     return false;
                 };
-                var heldKeys={}, releaseTimers={};
+                var heldKeys={}, pendingKeys={}, virtualTriggers={}, virtualAges={}, frameSerial=0;
+                function mappedKey(key){return window.Input && Input.keyMapper[keyCodes[key][0]];}
                 function releaseKey(key){
                     if(!heldKeys[key])return;
                     delete heldKeys[key];
                     emitKey('keyup',keyCodes[key]);
-                    var mapped=Input.keyMapper[keyCodes[key][0]];
-                    if(mapped) Input._currentState[mapped]=false;
-                }
-                window.rpgControl=function(key,phase){
-                    var spec=keyCodes[key];if(!spec)return;
-                    if(phase==='up'){
-                        if(!heldKeys[key])return;
-                        clearTimeout(releaseTimers[key]);
-                        releaseTimers[key]=setTimeout(function(){releaseKey(key);},Math.max(0,180-(Date.now()-heldKeys[key])));
-                        return;
+                    var mapped=mappedKey(key);
+                    if(mapped && !Object.keys(heldKeys).some(function(k){return mappedKey(k)===mapped;})){
+                        Input._currentState[mapped]=false;
+                        delete virtualAges[mapped];
                     }
-                    clearTimeout(releaseTimers[key]);
-                    if(heldKeys[key])releaseKey(key);
+                }
+                function beginKey(key,tap){
                     if(handleSpecialPress(key)===true)return;
                     if(!window.Input)return;
+                    var spec=keyCodes[key], mapped=mappedKey(key);
+                    heldKeys[key]={frame:frameSerial, release:tap};
+                    emitKey('keydown',spec);
+                    if(mapped){
+                        Input._currentState[mapped]=true;
+                        virtualTriggers[mapped]=frameSerial+1;
+                        virtualAges[mapped]=0;
+                    }
                     var scene=window.SceneManager && SceneManager._scene;
                     log('Engine input '+key+' scene='+(scene && scene.constructor.name));
-                    heldKeys[key]=Date.now();
-                    emitKey('keydown',spec);
-                    var mapped=Input.keyMapper[spec[0]];
-                    if(mapped) { Input._currentState[mapped]=true; if(Input._previousState) Input._previousState[mapped]=false; }
-                    if(mapped==='escape' && window.$gameSystem && window.$gameMap && window.$gameMessage) log('Escape menuEnabled='+$gameSystem.isMenuEnabled()+' eventRunning='+$gameMap.isEventRunning()+' messageBusy='+$gameMessage.isBusy());
-                    log('Keyboard '+spec[1]+' code='+spec[0]+' mapped='+(Input.keyMapper[spec[0]]||'none'));
-                    if(phase==='tap')releaseTimers[key]=setTimeout(function(){releaseKey(key);},180);
+                }
+                window.rpgControl=function(key,phase){
+                    if(!keyCodes[key])return;
+                    if(phase==='up'){
+                        if(pendingKeys[key])pendingKeys[key].tap=true;
+                        if(heldKeys[key])heldKeys[key].release=true;
+                        return;
+                    }
+                    if(heldKeys[key]){
+                        heldKeys[key].release=true;
+                        pendingKeys[key]={tap:phase==='tap'};
+                        return;
+                    }
+                    beginKey(key,phase==='tap');
                 };
-                document.addEventListener('visibilitychange',function(){
-                    if(document.hidden)Object.keys(heldKeys).forEach(releaseKey);
-                });
+                function clearVirtualKeys(){
+                    Object.keys(heldKeys).forEach(releaseKey);
+                    pendingKeys={};virtualTriggers={};virtualAges={};
+                }
+                document.addEventListener('visibilitychange',function(){if(document.hidden)clearVirtualKeys();});
+                window.addEventListener('blur',clearVirtualKeys);
                 window.rpgPress=function(key){window.rpgControl(key,'tap');};
                 window.rpgType = function(text) {
                     var scene = window.SceneManager && SceneManager._scene;
@@ -456,15 +469,44 @@ struct GameWebView: UIViewRepresentable {
                     if(!window.Input || !Input.update || Input.update._rpgFrameInput)return;
                     var original=Input.update;
                     var wrapped=function(){
-                        // Keep a virtual press alive until the engine actually polls it.
+                        frameSerial++;
                         Object.keys(heldKeys).forEach(function(key){
-                            var mapped=Input.keyMapper[keyCodes[key][0]];
+                            var entry=heldKeys[key];
+                            if(entry.release && frameSerial-entry.frame>=3)releaseKey(key);
+                        });
+                        Object.keys(pendingKeys).forEach(function(key){
+                            if(!heldKeys[key]){
+                                var entry=pendingKeys[key];delete pendingKeys[key];
+                                beginKey(key,entry.tap);
+                                var mapped=mappedKey(key);if(mapped && heldKeys[key])virtualTriggers[mapped]=frameSerial;
+                            }
+                        });
+                        Object.keys(heldKeys).forEach(function(key){
+                            var mapped=mappedKey(key);
                             if(mapped)Input._currentState[mapped]=true;
                         });
-                        return original.apply(this,arguments);
+                        var result=original.apply(this,arguments);
+                        Object.keys(virtualAges).forEach(function(key){virtualAges[key]++;});
+                        return result;
                     };
                     wrapped._rpgFrameInput=true;
                     Input.update=wrapped;
+                    // Preserve plugin-defined input locks and aliases; supplement simultaneous virtual keys.
+                    ['isTriggered','isRepeated','isLongPressed'].forEach(function(method){
+                        var base=Input[method];
+                        if(typeof base!=='function')return;
+                        Input[method]=function(key){
+                            if(base.apply(this,arguments))return true;
+                            if(window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput)return false;
+                            var mapped=(this._isEscapeCompatible && this._isEscapeCompatible(key))?'escape':key;
+                            var age=virtualAges[mapped];
+                            if(age===undefined || !this._currentState[mapped])return false;
+                            var trigger=virtualTriggers[mapped]===frameSerial;
+                            if(method==='isTriggered')return trigger;
+                            if(method==='isLongPressed')return age>=this.keyRepeatWait;
+                            return trigger || (age>=this.keyRepeatWait && age%this.keyRepeatInterval===0);
+                        };
+                    });
                 }
                 function fixMobileHover() {
                     if (!window.Imported || !Imported.SDJB_MouseHover || !window.Window_Selectable) return;
