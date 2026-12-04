@@ -261,6 +261,20 @@ struct GameWebView: UIViewRepresentable {
                     if (window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput) return;
                     // Map Escape must reach CallMenu and HideDialogueBox through the engine.
                     var mapEscape = key === 'escape' && window.Scene_Map && scene instanceof Scene_Map;
+                    if(mapEscape){
+                        if(keyTimers[key])clearTimeout(keyTimers[key]);
+                        emitKey('keydown',spec);
+                        Input._currentState.escape=true;
+                        if(Input._previousState)Input._previousState.escape=false;
+                        if(Input._latestButton==='escape')Input._latestButton=null;
+                        keyTimers[key]=setTimeout(function(){
+                            emitKey('keyup',spec);
+                            Input._currentState.escape=false;
+                            delete keyTimers[key];
+                        },350);
+                        log('Map Escape keyboard event; menuEnabled='+!!(window.$gameSystem && $gameSystem.isMenuEnabled())+' eventRunning='+!!(window.$gameMap && $gameMap.isEventRunning())+' messageBusy='+!!(window.$gameMessage && $gameMessage.isBusy()));
+                        return;
+                    }
                     var choice = scene && scene._messageWindow && scene._messageWindow._choiceWindow;
                     if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
                         choice = scene._windowLayer.children.find(function(w){return w instanceof Window_ChoiceList && w.active;});
