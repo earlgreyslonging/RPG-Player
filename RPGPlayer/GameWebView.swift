@@ -24,6 +24,7 @@ struct GameWebView: UIViewRepresentable {
             name: "gameError"
         )
 
+        config.userContentController.add(context.coordinator, name: "launchReady")
         let folder = gameURL.deletingLastPathComponent()
         let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
         var extensions = Set<String>()
@@ -94,6 +95,14 @@ struct GameWebView: UIViewRepresentable {
                 });
                 document.addEventListener('pointerdown',function(e){log('Touch '+Math.round(e.clientX)+','+Math.round(e.clientY)+' '+(e.target.textContent||'').slice(0,12));},true);
                 setInterval(debugHooks,250);
+                var launchCheck = setInterval(function(){
+                    var sm = window.SceneManager;
+                    var scene = sm && sm._scene;
+                    if (scene && sm._sceneStarted && !(window.Scene_Boot && scene instanceof Scene_Boot)) {
+                        clearInterval(launchCheck);
+                        window.webkit.messageHandlers.launchReady.postMessage("ready");
+                    }
+                }, 100);
                 function mediaCompatibility() {
                     if (\(preferOgg ? "true" : "false") && window.AudioManager) {
                         AudioManager.audioFileExt = function(){return '.ogg';};
@@ -742,6 +751,12 @@ struct GameWebView: UIViewRepresentable {
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
+            if message.name == "launchReady" {
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: Notification.Name("RPGLaunchReady"), object: nil)
+                }
+                return
+            }
             let error = String(describing: message.body)
 
             print("RPG Player Error: \(error)")
