@@ -275,8 +275,9 @@ struct GameWebView: UIViewRepresentable {
                     log('Direct input '+key+' scene='+ (scene && scene.constructor.name));
                     if(keyTimers[key]) clearTimeout(keyTimers[key]);
                     Input._currentState[key]=true;
-                    Input._latestButton=key;
-                    Input._pressedTime=0;
+                    if(Input._previousState) Input._previousState[key]=false;
+                    // Let the engine's next Input.update generate the trigger.
+                    if(Input._latestButton===key) Input._latestButton=null;
                     keyTimers[key]=setTimeout(function(){
                         Input._currentState[key]=false;
                         if(Input._latestButton===key) Input._latestButton=null;
@@ -284,20 +285,27 @@ struct GameWebView: UIViewRepresentable {
                     },350);
                     log('Input state '+JSON.stringify(Input._currentState)+' lock='+!!(window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput));
                 };
+                var controlDownAt = {}, controlRelease = {};
                 window.rpgControl = function(key,phase) {
                     var spec=keyCodes[key]; if(!spec)return;
                     if(phase==='tap'){window.rpgPress(key);return;}
                     var mapped=window.Input && Input.keyMapper && Input.keyMapper[spec[0]];
                     var special=['ok','escape','up','down','left','right','backspace'].indexOf(key)>=0;
                     if(phase==='down'){
+                        clearTimeout(controlRelease[key]);
+                        controlDownAt[key]=Date.now();
                         if(special) window.rpgPress(key);
                         else emitKey('keydown',spec);
                         if(keyTimers[key]){clearTimeout(keyTimers[key]);delete keyTimers[key];}
                         if(window.Input && mapped) Input._currentState[mapped]=true;
                     } else {
-                        emitKey('keyup',spec);
-                        if(window.Input && mapped) Input._currentState[mapped]=false;
-                        if(window.Input && special) Input._currentState[key]=false;
+                        var release=function(){
+                            emitKey('keyup',spec);
+                            if(window.Input && mapped) Input._currentState[mapped]=false;
+                            if(window.Input && special) Input._currentState[key]=false;
+                        };
+                        clearTimeout(controlRelease[key]);
+                        controlRelease[key]=setTimeout(release,Math.max(0,120-(Date.now()-(controlDownAt[key]||0))));
                     }
                 };
                 window.rpgType = function(text) {
