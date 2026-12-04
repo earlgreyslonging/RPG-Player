@@ -16,6 +16,8 @@ struct ContentView: View {
     @State private var showError = false
     @State private var errorMessage = ""
 
+    @State private var launchPhase = 0
+    @State private var playFrame = CGRect.zero
     @State private var search = ""
     @State private var favoritesOnly = false
     @State private var gridMode = true
@@ -52,9 +54,56 @@ struct ContentView: View {
         }
     }
     private func play(_ game: RPGGame) {
+        guard launchPhase == 0 else { return }
+        if detailGame == nil { detailGame = game; return }
         changeInfo(game) { $0.lastPlayed = Date() }
+        withAnimation(.timingCurve(0.22, 0.8, 0.2, 1, duration: 0.42)) { launchPhase = 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.43) {
+            guard launchPhase == 1 else { return }
+            withAnimation(.timingCurve(0.22, 0.8, 0.2, 1, duration: 0.48)) { launchPhase = 2 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.93) {
+            guard launchPhase == 2 else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { launchPhase = 3 }
+            selectedGame = game
+        }
+    }
+    private func closePlayer() {
+        selectedGame = nil
         detailGame = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { selectedGame = game }
+        launchPhase = 0
+        playFrame = .zero
+    }
+    private func launchLayer(_ game: RPGGame, size: CGSize) -> some View {
+        let landscape = size.width > size.height
+        let h = min(landscape ? size.height * 0.57 : size.height * 0.30, 240)
+        let w = h * 2 / 3
+        let target = CGRect(x: landscape ? size.width * 0.20 : (size.width-w)/2,
+                            y: landscape ? (size.height-h)/2 : size.height*0.25,
+                            width: w, height: h)
+        let rect = launchPhase == 0 ? playFrame : launchPhase == 1 ? CGRect(origin: .zero, size: size) : target
+        return ZStack(alignment: .topLeading) {
+            if launchPhase >= 2 {
+                Color.black
+                cover(game).frame(width: size.width, height: size.height).scaleEffect(1.12).blur(radius: 24).opacity(0.38)
+            }
+            RoundedRectangle(cornerRadius: launchPhase == 1 ? 0 : 14)
+                .fill(gold)
+                .overlay { if launchPhase >= 3 { cover(game).transition(.opacity) } }
+                .frame(width: max(1,rect.width), height: max(1,rect.height))
+                .position(x: rect.midX, y: rect.midY)
+            if launchPhase >= 3 {
+                VStack(alignment: landscape ? .leading : .center, spacing: 12) {
+                    Text(titleFor(game)).font(.title2.bold()).multilineTextAlignment(landscape ? .leading : .center)
+                    HStack(spacing: 8) { ProgressView().tint(.white); Text("Starting your game…").font(.subheadline).foregroundStyle(.white.opacity(0.75)) }
+                    Button("Show game") { withAnimation(.easeInOut(duration: 0.45)) { launchPhase = 4 } }.font(.caption).tint(gold)
+                    Button("Cancel") { closePlayer() }.font(.caption).tint(.gray)
+                }
+                .frame(width: landscape ? size.width*0.42 : size.width*0.85, alignment: landscape ? .leading : .center)
+                .position(x: landscape ? target.maxX + size.width*0.23 : size.width/2, y: landscape ? size.height/2 : target.maxY+85)
+                .transition(.opacity)
+            }
+        }.frame(width:size.width,height:size.height).clipped()
     }
     private func cover(_ game: RPGGame) -> some View {
         GeometryReader { geo in
@@ -248,7 +297,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Custom library build 24")
+                    Text("Offline • No subscriptions • Launch animation build 25")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)
@@ -259,7 +308,11 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
 
-        .sheet(item: $detailGame) { game in
+        .fullScreenCover(item: $detailGame, onDismiss: { closePlayer() }) { game in
+            GeometryReader { geo in
+            ZStack {
+            if selectedGame != nil { player(game) }
+            if launchPhase < 2 {
             ScrollView {
                 VStack(spacing: 18) {
                     cover(game).frame(width: 190, height: 285)
@@ -267,6 +320,9 @@ struct ContentView: View {
                     if let date = info(game).lastPlayed { Text("Last played: " + date.formatted()).font(.caption).foregroundStyle(.gray) }
                     Button { play(game) } label: {
                         Label("Play", systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity).padding().background(gold, in: RoundedRectangle(cornerRadius: 14)).foregroundStyle(.black)
+                        .background(GeometryReader { buttonGeo in
+                            Color.clear.preference(key: LaunchButtonFrame.self, value: buttonGeo.frame(in: .named("launchCanvas")))
+                        })
                     }
                     Button { detailGame = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { chooseCover(game) } } label: { Label("Change cover", systemImage: "photo") }
                     Button { detailGame = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { editTitle(game) } } label: { Label("Rename game", systemImage: "pencil") }
@@ -274,6 +330,18 @@ struct ContentView: View {
                     Button("Close") { detailGame = nil }.foregroundStyle(.gray)
                 }.padding(24).frame(maxWidth: .infinity)
             }.background(Color.black).preferredColorScheme(.dark).tint(gold)
+            }
+            if launchPhase < 4 && !playFrame.isEmpty {
+                launchLayer(game, size: geo.size)
+                    .opacity(launchPhase == 0 ? 0 : 1)
+                    .allowsHitTesting(launchPhase > 0)
+            }
+            }.coordinateSpace(name: "launchCanvas")
+             .onPreferenceChange(LaunchButtonFrame.self) { if launchPhase == 0 && !$0.isEmpty { playFrame = $0 } }
+             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RPGLaunchReady"))) { _ in
+                 if launchPhase == 3 { withAnimation(.easeInOut(duration: 0.45)) { launchPhase = 4 } }
+             }
+            }.ignoresSafeArea().background(Color.black).interactiveDismissDisabled(launchPhase > 0)
         }
         .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .images)
         .onChange(of: photo) { item in
@@ -350,7 +418,8 @@ struct ContentView: View {
 
         // MARK: - Game Player
 
-        .fullScreenCover(item: $selectedGame) { game in
+    }
+    private func player(_ game: RPGGame) -> some View {
             ZStack(alignment: .topTrailing) {
 
                 Color.black.ignoresSafeArea()
@@ -401,7 +470,7 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 Button {
                     NotificationCenter.default.post(name: Notification.Name("RPGCopyDiagnostics"), object: nil)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { selectedGame = nil }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { closePlayer() }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 28))
@@ -414,8 +483,12 @@ struct ContentView: View {
                 }
                 .padding()
             }
-        }
     }
+}
+
+private struct LaunchButtonFrame: PreferenceKey {
+    static var defaultValue = CGRect.zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
 }
 private struct PadControl: Codable, Identifiable {
     var id = UUID()
