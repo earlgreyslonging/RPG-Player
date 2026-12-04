@@ -241,40 +241,26 @@ struct GameWebView: UIViewRepresentable {
                     ['keyCode','which'].forEach(function(prop){if(event[prop]!==spec[0])Object.defineProperty(event,prop,{get:function(){return spec[0];}});});
                     (document.activeElement || document.body || document).dispatchEvent(event);
                 }
-                window.rpgPress = function(key) {
+                function handleSpecialPress(key) {
                     if (window.WebAudio && WebAudio._context && WebAudio._context.state !== 'running') window.rpgResumeAudio();
-                    var spec = keyCodes[key]; if (!spec || !window.Input) return;
+                    var spec = keyCodes[key]; if (!spec || !window.Input) return true;
                     var scene = window.SceneManager && SceneManager._scene;
                     var nameWindow = scene && scene.children && scene.children.find(function(w){
                         return window.Window_NEKeyboard && w instanceof Window_NEKeyboard && w.openness > 0 && !w._closing;
                     });
                     if (nameWindow) {
                         if (key === 'ok' || key === 'backspace' || key === 'escape') {
-                            var nameSpec = key === 'ok' ? [13,'Enter','Enter'] : [8,'Backspace','Backspace'];
+                            var nameSpec = spec;
                             var ev = new KeyboardEvent('keydown',{key:nameSpec[1],code:nameSpec[2],bubbles:true,cancelable:true});
                             ['which','keyCode'].forEach(function(p){Object.defineProperty(ev,p,{get:function(){return nameSpec[0];}});});
                             document.body.dispatchEvent(ev);
                             log('NE name keyboard '+key);
                         }
-                        return;
+                        return true;
                     }
-                    if (window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput) return;
+                    if (window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput) return true;
                     // Map Escape must reach CallMenu and HideDialogueBox through the engine.
                     var mapEscape = key === 'escape' && window.Scene_Map && scene instanceof Scene_Map;
-                    if(mapEscape){
-                        if(keyTimers[key])clearTimeout(keyTimers[key]);
-                        emitKey('keydown',spec);
-                        Input._currentState.escape=true;
-                        if(Input._previousState)Input._previousState.escape=false;
-                        if(Input._latestButton==='escape')Input._latestButton=null;
-                        keyTimers[key]=setTimeout(function(){
-                            emitKey('keyup',spec);
-                            Input._currentState.escape=false;
-                            delete keyTimers[key];
-                        },350);
-                        log('Map Escape keyboard event; menuEnabled='+!!(window.$gameSystem && $gameSystem.isMenuEnabled())+' eventRunning='+!!(window.$gameMap && $gameMap.isEventRunning())+' messageBusy='+!!(window.$gameMessage && $gameMessage.isBusy()));
-                        return;
-                    }
                     var choice = scene && scene._messageWindow && scene._messageWindow._choiceWindow;
                     if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
                         choice = scene._windowLayer.children.find(function(w){return w instanceof Window_ChoiceList && w.active;});
@@ -283,10 +269,10 @@ struct GameWebView: UIViewRepresentable {
                         var methods = {ok:'processOk',escape:'processCancel',up:'cursorUp',down:'cursorDown',left:'cursorLeft',right:'cursorRight'};
                         var method = methods[key];
                         if (method && typeof choice[method] === 'function') {
-                            if (key === 'escape' && !choice.isCancelEnabled()) return;
+                            if (key === 'escape' && !choice.isCancelEnabled()) return true;
                             log('Active choice '+key+' index='+choice.index()+' count='+choice.maxItems());
                             choice[method](true);
-                            return;
+                            return true;
                         }
                     }
                     if(key==='ok' && choice) log('Choice state active='+choice.active+' open='+choice.isOpen()+' visible='+choice.visible+' index='+choice.index()+' count='+choice.maxItems());
@@ -310,45 +296,36 @@ struct GameWebView: UIViewRepresentable {
                             }
                         }
                         log('Single dialogue confirm');
+                        return true;
+                    }
+                    return false;
+                };
+                var heldKeys={}, releaseTimers={};
+                function releaseKey(key){
+                    if(!heldKeys[key])return;
+                    delete heldKeys[key];
+                    emitKey('keyup',keyCodes[key]);
+                }
+                window.rpgControl=function(key,phase){
+                    var spec=keyCodes[key];if(!spec)return;
+                    if(phase==='up'){
+                        if(!heldKeys[key])return;
+                        clearTimeout(releaseTimers[key]);
+                        releaseTimers[key]=setTimeout(function(){releaseKey(key);},Math.max(0,180-(Date.now()-heldKeys[key])));
                         return;
                     }
-                    if(mapEscape) log('Map escape menuEnabled='+!!(window.$gameSystem && $gameSystem.isMenuEnabled())+' busy='+!!(window.$gameMessage && $gameMessage.isBusy()));
-                    log('Direct input '+key+' scene='+ (scene && scene.constructor.name));
-                    if(keyTimers[key]) clearTimeout(keyTimers[key]);
-                    Input._currentState[key]=true;
-                    if(Input._previousState) Input._previousState[key]=false;
-                    // Let the engine's next Input.update generate the trigger.
-                    if(Input._latestButton===key) Input._latestButton=null;
-                    keyTimers[key]=setTimeout(function(){
-                        Input._currentState[key]=false;
-                        if(Input._latestButton===key) Input._latestButton=null;
-                        delete keyTimers[key];
-                    },350);
-                    log('Input state '+JSON.stringify(Input._currentState)+' lock='+!!(window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput));
+                    clearTimeout(releaseTimers[key]);
+                    if(heldKeys[key])releaseKey(key);
+                    if(handleSpecialPress(key)===true)return;
+                    heldKeys[key]=Date.now();
+                    emitKey('keydown',spec);
+                    log('Keyboard '+spec[1]+' code='+spec[0]+' mapped='+(Input.keyMapper[spec[0]]||'none'));
+                    if(phase==='tap')releaseTimers[key]=setTimeout(function(){releaseKey(key);},180);
                 };
-                var controlDownAt = {}, controlRelease = {};
-                window.rpgControl = function(key,phase) {
-                    var spec=keyCodes[key]; if(!spec)return;
-                    if(phase==='tap'){window.rpgPress(key);return;}
-                    var mapped=window.Input && Input.keyMapper && Input.keyMapper[spec[0]];
-                    var special=['ok','escape','up','down','left','right','backspace'].indexOf(key)>=0;
-                    if(phase==='down'){
-                        clearTimeout(controlRelease[key]);
-                        controlDownAt[key]=Date.now();
-                        if(special) window.rpgPress(key);
-                        else emitKey('keydown',spec);
-                        if(keyTimers[key]){clearTimeout(keyTimers[key]);delete keyTimers[key];}
-                        if(window.Input && mapped) Input._currentState[mapped]=true;
-                    } else {
-                        var release=function(){
-                            emitKey('keyup',spec);
-                            if(window.Input && mapped) Input._currentState[mapped]=false;
-                            if(window.Input && special) Input._currentState[key]=false;
-                        };
-                        clearTimeout(controlRelease[key]);
-                        controlRelease[key]=setTimeout(release,Math.max(0,120-(Date.now()-(controlDownAt[key]||0))));
-                    }
-                };
+                document.addEventListener('visibilitychange',function(){
+                    if(document.hidden)Object.keys(heldKeys).forEach(releaseKey);
+                });
+                window.rpgPress=function(key){window.rpgControl(key,'tap');};
                 window.rpgType = function(text) {
                     var scene = window.SceneManager && SceneManager._scene;
                     var edit = scene && scene._editWindow;
