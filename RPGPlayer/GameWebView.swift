@@ -337,6 +337,30 @@ struct GameWebView: UIViewRepresentable {
                             return true;
                         }
                     }
+                    // Route controller input through the active selectable window's own handlers.
+                    if(scene && !mapEscape && window.Window_Selectable && !SceneManager.isSceneChanging()){
+                        var windows=[];
+                        function collect(node){
+                            if(!node)return;
+                            if(node instanceof Window_Selectable && node.active && node.visible && node.isOpen())windows.push(node);
+                            if(node.children)node.children.forEach(collect);
+                        }
+                        collect(scene._windowLayer || scene);
+                        var w=windows[windows.length-1];
+                        if(w && w!==choice){
+                            var direction={up:'cursorUp',down:'cursorDown',left:'cursorLeft',right:'cursorRight'}[key];
+                            if(direction && w.isCursorMovable()){
+                                var previous=w.index();
+                                w[direction](true);
+                                if(previous!==w.index())SoundManager.playCursor();
+                                log('Menu '+key+' '+w.constructor.name+' index='+w.index());
+                                return true;
+                            }
+                            if(key==='ok' && w.isOkEnabled()){w.processOk();log('Menu OK '+w.constructor.name);return true;}
+                            if(key==='escape' && w.isCancelEnabled()){w.processCancel();log('Menu Back '+w.constructor.name);return true;}
+                            if((key==='pageup'||key==='pagedown') && w.isHandled(key)){w[key==='pageup'?'processPageup':'processPagedown']();return true;}
+                        }
+                    }
                     if(key==='ok' && choice) log('Choice state active='+choice.active+' open='+choice.isOpen()+' visible='+choice.visible+' index='+choice.index()+' count='+choice.maxItems());
                     var message = scene && scene._messageWindow;
                     if (key === 'ok' && message && message.isOpen() &&
