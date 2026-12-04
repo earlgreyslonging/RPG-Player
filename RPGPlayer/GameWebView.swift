@@ -317,6 +317,11 @@ struct GameWebView: UIViewRepresentable {
                     if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
                         choice = scene._windowLayer.children.find(function(w){return w instanceof Window_ChoiceList && w.active;});
                     }
+                    if(mapEscape && choice && choice.active && choice.visible && choice.isOpen() && choice.isCancelEnabled()){
+                        choice.processCancel();
+                        log('Original choice Back');
+                        return true;
+                    }
                     if(mapEscape && window.$gameSystem && window.$gameMessage && window.$gameMap){
                         var busy=$gameMessage.isBusy(), enabled=$gameSystem.isMenuEnabled();
                         log('Map Back enabled='+enabled+' busy='+busy+' event='+$gameMap.isEventRunning());
@@ -331,14 +336,14 @@ struct GameWebView: UIViewRepresentable {
                         var methods = {ok:'processOk',escape:'processCancel',up:'cursorUp',down:'cursorDown',left:'cursorLeft',right:'cursorRight'};
                         var method = methods[key];
                         if (method && typeof choice[method] === 'function') {
-                            if (key === 'escape' && !choice.isCancelEnabled()) return true;
+                            if (key === 'escape' && !choice.isCancelEnabled()) return false;
                             log('Active choice '+key+' index='+choice.index()+' count='+choice.maxItems());
                             choice[method](true);
                             return true;
                         }
                     }
                     // Route controller input through the active selectable window's own handlers.
-                    if(scene && !mapEscape && window.Window_Selectable && !SceneManager.isSceneChanging()){
+                    if(scene && window.Window_Selectable && !SceneManager.isSceneChanging()){
                         var windows=[];
                         function collect(node){
                             if(!node)return;
@@ -408,7 +413,7 @@ struct GameWebView: UIViewRepresentable {
                     heldKeys[key]=Date.now();
                     emitKey('keydown',spec);
                     var mapped=Input.keyMapper[spec[0]];
-                    if(mapped) Input._currentState[mapped]=true;
+                    if(mapped) { Input._currentState[mapped]=true; if(Input._previousState) Input._previousState[mapped]=false; }
                     if(mapped==='escape' && window.$gameSystem && window.$gameMap && window.$gameMessage) log('Escape menuEnabled='+$gameSystem.isMenuEnabled()+' eventRunning='+$gameMap.isEventRunning()+' messageBusy='+$gameMessage.isBusy());
                     log('Keyboard '+spec[1]+' code='+spec[0]+' mapped='+(Input.keyMapper[spec[0]]||'none'));
                     if(phase==='tap')releaseTimers[key]=setTimeout(function(){releaseKey(key);},180);
