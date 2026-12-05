@@ -516,6 +516,21 @@ struct GameWebView: UIViewRepresentable {
                     var target=Graphics._canvas;
                     target.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,view:window,button:0,buttons:buttons,clientX:p.pageX-window.scrollX,clientY:p.pageY-window.scrollY,detail:type==='click'?1:0}));
                 }
+                function traceClick(stage,p){
+                    try {
+                        var map=window.$gameMap, scene=window.SceneManager && SceneManager._scene;
+                        var ip=map && map._interpreter;
+                        var cmd=ip && ip.currentCommand && ip.currentCommand();
+                        log('Click trace '+stage+' map='+(map&&map.mapId())+' event='+(ip&&ip._eventId)+' index='+(ip&&ip._index)+' cmd='+(cmd&&cmd.code)+' lock='+(window.$gameTemp&&$gameTemp._uiSeqBlockInput)+' pressed='+TouchInput.isPressed()+' trigger='+TouchInput.isTriggered()+' release='+TouchInput.isReleased()+' xy='+TouchInput.x+','+TouchInput.y);
+                        if(stage==='after down' && map){
+                            var x=map.canvasToMapX(p.x),y=map.canvasToMapY(p.y);
+                            log('Map tile '+x+','+y+' events='+map.eventsXy(x,y).map(function(e){return e.eventId()+':'+(e.isClickTriggered&&e.isClickTriggered());}).join(','));
+                            var pics=scene&&scene._spriteset&&scene._spriteset._pictureContainer;
+                            if(pics)log('Pictures '+pics.children.filter(function(sp){return sp.visible&&sp.opacity>0&&sp.picture&&sp.picture();}).map(function(sp){var b=sp.getBounds();return sp._pictureId+':'+sp.picture().name()+'@'+Math.round(b.x)+','+Math.round(b.y)+','+Math.round(b.width)+','+Math.round(b.height);}).slice(0,20).join(' '));
+                            if(cmd)log('Event command '+JSON.stringify(cmd.parameters).slice(0,240));
+                        }
+                    }catch(e){log('Click trace error '+e.message);}
+                }
                 function installDesktopTouch(){
                     if(!window.TouchInput || !window.Graphics || !Graphics._canvas || TouchInput._rpgDesktopTouch)return;
                     TouchInput._rpgDesktopTouch=true;
@@ -538,7 +553,9 @@ struct GameWebView: UIViewRepresentable {
                             }
                             lastMouse=p;
                         }
-                        return original.apply(this,arguments);
+                        var result=original.apply(this,arguments);
+                        if(item && item.type!=='move')traceClick('after '+item.type,item.point);
+                        return result;
                     };
                     function capture(e){
                         var handled=false;
@@ -570,7 +587,7 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Full DOM mouse bridge active');
+                    log('Build 34 click diagnostics active');
                 }
                 function installInput() {
                     installDesktopTouch();
