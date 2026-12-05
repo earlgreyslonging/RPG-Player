@@ -555,6 +555,15 @@ struct GameWebView: UIViewRepresentable {
                         }
                         var result=original.apply(this,arguments);
                         if(item && item.type!=='move')traceClick('after '+item.type,item.point);
+                        if(item && item.type==='down' && window.$gameMap && window.SceneManager && window.Scene_Map && SceneManager._scene instanceof Scene_Map && SceneManager._scene.isActive() && !SceneManager.isSceneChanging() && !$gameMap.isEventRunning() && window.$gameMessage && !$gameMessage.isBusy() && !(window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput)){
+                            var tx=$gameMap.canvasToMapX(TouchInput.x),ty=$gameMap.canvasToMapY(TouchInput.y);
+                            var hit=$gameMap.eventsXy(tx,ty).find(function(e){return e.page() && e.isClickTriggered && e.isClickTriggered() && e.onMouseClickTrigger;});
+                            if(hit){
+                                hit.onMouseClickTrigger();
+                                log('Direct original map click '+$gameMap.mapId()+' event='+hit.eventId()+' starting='+hit.isStarting());
+                                TouchInput._triggered=false;
+                            }
+                        }
                         return result;
                     };
                     function capture(e){
@@ -587,7 +596,7 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 35 click diagnostics active');
+                    log('Build 36 direct map event input active');
                 }
                 function installInput() {
                     installDesktopTouch();
