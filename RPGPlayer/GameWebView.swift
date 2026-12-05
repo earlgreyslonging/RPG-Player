@@ -484,12 +484,30 @@ struct GameWebView: UIViewRepresentable {
                         setTimeout(function(){var spec=[ch.toUpperCase().charCodeAt(0),ch,''];emitKey('keydown',spec);emitKey('keypress',spec);emitKey('keyup',spec);},i*100);
                     });
                 };
+                function hasClickTrigger(e){
+                    if(!e || !e.page() || e._erased)return false;
+                    if(typeof e.isClickTriggered==='function' && e.isClickTriggered())return true;
+                    return (e.page().list||[]).some(function(c){
+                        return (c.code===108 || c.code===408) && String(c.parameters[0]).trim().toLowerCase()==='<click trigger>';
+                    });
+                }
+                function activateClickTrigger(e){
+                    if(!hasClickTrigger(e))return false;
+                    if(e.isStarting && e.isStarting())return true;
+                    if(typeof e.onMouseClickTrigger==='function' && typeof e.isClickTriggered==='function' && e.isClickTriggered()){
+                        e.onMouseClickTrigger();
+                    }else if(typeof e.start==='function'){
+                        e.start();
+                    }else{return false;}
+                    log('Hotspot event '+e.eventId()+' starting='+e.isStarting());
+                    return true;
+                }
                 var sequenceSelection={map:0,index:0};
                 function sequenceMenu(key){
                     if(!window.$gameMap || !window.$gameMessage || !window.SceneManager)return false;
                     var scene=SceneManager._scene, id=$gameMap.mapId();
                     if([96,107,205].indexOf(id)<0 || !(scene instanceof Scene_Map) || !scene.isActive() || SceneManager.isSceneChanging() || $gameMessage.isBusy() || $gameMap.isEventRunning())return false;
-                    var events=$gameMap.events().filter(function(e){return e.page() && e.isClickTriggered && e.isClickTriggered();});
+                    var events=$gameMap.events().filter(function(e){return hasClickTrigger(e);});
                     var cards=events.filter(function(e){return e.y===2;}).sort(function(a,b){return a.x-b.x;});
                     if(sequenceSelection.map!==id)sequenceSelection={map:id,index:0};
                     if(key==='up'||key==='down'){
@@ -500,7 +518,7 @@ struct GameWebView: UIViewRepresentable {
                         return true;
                     }
                     var target=key==='escape'?events.find(function(e){return e.x===22&&e.y===0;}):key==='ok'?cards[sequenceSelection.index]:null;
-                    if(target && target.onMouseClickTrigger){target.onMouseClickTrigger();log('Sequence menu event '+target.eventId());return true;}
+                    if(target && activateClickTrigger(target)){log('Sequence menu event '+target.eventId());return true;}
                     return false;
                 }
                 function installMapClick(){
@@ -509,8 +527,8 @@ struct GameWebView: UIViewRepresentable {
                     var wrapped=function(){
                         if(window.TouchInput && TouchInput.isTriggered() && this.isActive() && !SceneManager.isSceneChanging() && window.$gameMap && window.$gameMessage && !$gameMessage.isBusy() && !$gameMap.isEventRunning() && !(window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput)){
                             var x=$gameMap.canvasToMapX(TouchInput.x),y=$gameMap.canvasToMapY(TouchInput.y);
-                            var event=$gameMap.eventsXy(x,y).find(function(e){return e.page() && e.isClickTriggered && e.isClickTriggered() && e.onMouseClickTrigger;});
-                            if(event){event.onMouseClickTrigger();log('Map click '+$gameMap.mapId()+' event='+event.eventId());return;}
+                            var event=$gameMap.eventsXy(x,y).find(function(e){return hasClickTrigger(e);});
+                            if(event && activateClickTrigger(event)){log('Map click '+$gameMap.mapId()+' event='+event.eventId());return;}
                         }
                         return original.apply(this,arguments);
                     };
@@ -536,7 +554,7 @@ struct GameWebView: UIViewRepresentable {
                         log('Click trace '+stage+' map='+(map&&map.mapId())+' event='+(ip&&ip._eventId)+' index='+(ip&&ip._index)+' cmd='+(cmd&&cmd.code)+' lock='+(window.$gameTemp&&$gameTemp._uiSeqBlockInput)+' pressed='+TouchInput.isPressed()+' trigger='+TouchInput.isTriggered()+' release='+TouchInput.isReleased()+' xy='+TouchInput.x+','+TouchInput.y);
                         if(stage==='after down' && map && window.Scene_Map && scene instanceof Scene_Map){
                             var x=map.canvasToMapX(p.x),y=map.canvasToMapY(p.y);
-                            log('Map tile '+x+','+y+' events='+map.eventsXy(x,y).map(function(e){return e.eventId()+':'+(e.isClickTriggered&&e.isClickTriggered());}).join(','));
+                            log('Map tile '+x+','+y+' events='+map.eventsXy(x,y).map(function(e){return e.eventId()+':'+hasClickTrigger(e);}).join(','));
                             var pics=scene&&scene._spriteset&&scene._spriteset._pictureContainer;
                             if(pics)log('Pictures '+pics.children.filter(function(sp){return sp.visible&&sp.opacity>0&&sp.picture&&sp.picture();}).map(function(sp){var b=sp.getBounds();return sp._pictureId+':'+sp.picture().name()+'@'+Math.round(b.x)+','+Math.round(b.y)+','+Math.round(b.width)+','+Math.round(b.height);}).slice(0,20).join(' '));
                             if(cmd)log('Event command '+JSON.stringify(cmd.parameters).slice(0,240));
@@ -569,9 +587,8 @@ struct GameWebView: UIViewRepresentable {
                         if(item && item.type!=='move')traceClick('after '+item.type,item.point);
                         if(item && item.type==='down' && window.$gameMap && window.SceneManager && window.Scene_Map && SceneManager._scene instanceof Scene_Map && SceneManager._scene.isActive() && !SceneManager.isSceneChanging() && !$gameMap.isEventRunning() && window.$gameMessage && !$gameMessage.isBusy() && !(window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput)){
                             var tx=$gameMap.canvasToMapX(TouchInput.x),ty=$gameMap.canvasToMapY(TouchInput.y);
-                            var hit=$gameMap.eventsXy(tx,ty).find(function(e){return e.page() && e.isClickTriggered && e.isClickTriggered() && e.onMouseClickTrigger;});
-                            if(hit){
-                                hit.onMouseClickTrigger();
+                            var hit=$gameMap.eventsXy(tx,ty).find(function(e){return hasClickTrigger(e);});
+                            if(hit && activateClickTrigger(hit)){
                                 log('Direct original map click '+$gameMap.mapId()+' event='+hit.eventId()+' starting='+hit.isStarting());
                                 TouchInput._triggered=false;
                             }
@@ -608,7 +625,7 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 39 battle dialogue input active');
+                    log('Build 40 active-page hotspot compatibility');
                 }
                 function installInput() {
                     installDesktopTouch();
