@@ -510,11 +510,11 @@ struct GameWebView: UIViewRepresentable {
                 var mouseQueue=[], finger=null, mouseHeld=false, lastMouse=null;
                 function canvasPoint(t){
                     if(!window.Graphics || !Graphics._canvas)return null;
-                    var x=Graphics.pageToCanvasX(t.pageX),y=Graphics.pageToCanvasY(t.pageY);
-                    return {x:x,y:y,pageX:t.pageX,pageY:t.pageY};
+                    return {x:Graphics.pageToCanvasX(t.pageX),y:Graphics.pageToCanvasY(t.pageY),pageX:t.pageX,pageY:t.pageY};
                 }
-                function mouseEvent(type,p){
-                    return {type:type,button:0,buttons:type==='mouseup'?0:1,pageX:p.pageX,pageY:p.pageY,clientX:p.pageX-window.scrollX,clientY:p.pageY-window.scrollY,preventDefault:function(){}};
+                function dispatchMouse(type,p,buttons){
+                    var target=Graphics._canvas;
+                    target.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,view:window,button:0,buttons:buttons,clientX:p.pageX-window.scrollX,clientY:p.pageY-window.scrollY,detail:type==='click'?1:0}));
                 }
                 function installDesktopTouch(){
                     if(!window.TouchInput || !window.Graphics || !Graphics._canvas || TouchInput._rpgDesktopTouch)return;
@@ -524,48 +524,53 @@ struct GameWebView: UIViewRepresentable {
                         if(mouseQueue.length){
                             var item=mouseQueue.shift(),p=item.point;
                             if(item.type==='down'){
-                                this._onMouseMove(mouseEvent('mousemove',p));
-                                this._onMouseDown(mouseEvent('mousedown',p));
+                                dispatchMouse('mousemove',p,0);
+                                dispatchMouse('mousedown',p,1);
                                 mouseHeld=true;
+                                log('Mouse down '+p.x+','+p.y);
                             }else if(item.type==='move'){
-                                this._onMouseMove(mouseEvent('mousemove',p));
+                                dispatchMouse('mousemove',p,1);
                             }else{
-                                this._onMouseUp(mouseEvent('mouseup',p));
+                                dispatchMouse('mouseup',p,0);
+                                if(item.type==='up')dispatchMouse('click',p,0);
                                 mouseHeld=false;
+                                log('Mouse release '+p.x+','+p.y);
                             }
                             lastMouse=p;
                         }
                         return original.apply(this,arguments);
                     };
                     function capture(e){
+                        var handled=false;
                         if(e.type==='touchstart' && finger===null){
                             var t=e.changedTouches[0],p=canvasPoint(t);
                             if(!p || !Graphics.isInsideCanvas(p.x,p.y))return;
-                            if(e.target!==Graphics._canvas && e.target!==Graphics._upperCanvas)return;
+                            if(e.target && e.target.closest && e.target.closest('input,textarea,button,select,[contenteditable=true]'))return;
                             finger=t.identifier;
                             mouseQueue.push({type:'down',point:p});
+                            handled=true;
                         }else if(finger!==null){
                             for(var i=0;i<e.changedTouches.length;i++){
                                 var t=e.changedTouches[i];if(t.identifier!==finger)continue;
                                 var p=canvasPoint(t);if(!p)continue;
-                                var type=e.type==='touchmove'?'move':'up';
+                                var type=e.type==='touchmove'?'move':e.type==='touchcancel'?'cancel':'up';
                                 if(type==='move' && mouseQueue.length && mouseQueue[mouseQueue.length-1].type==='move')mouseQueue.pop();
                                 mouseQueue.push({type:type,point:p});
-                                if(type==='up')finger=null;
-                                break;
+                                if(type!=='move')finger=null;
+                                handled=true;break;
                             }
-                        }else return;
-                        e.preventDefault();e.stopImmediatePropagation();
+                        }
+                        if(handled){e.preventDefault();e.stopImmediatePropagation();}
                     }
-                    ['touchstart','touchmove','touchend','touchcancel'].forEach(function(type){document.addEventListener(type,capture,{capture:true,passive:false});});
+                    ['touchstart','touchmove','touchend','touchcancel'].forEach(function(type){window.addEventListener(type,capture,{capture:true,passive:false});});
                     function reset(){
                         mouseQueue=[];finger=null;
-                        if(mouseHeld && lastMouse)TouchInput._onMouseUp(mouseEvent('mouseup',lastMouse));
+                        if(mouseHeld && lastMouse)dispatchMouse('mouseup',lastMouse,0);
                         mouseHeld=false;
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Desktop mouse touch bridge active');
+                    log('Full DOM mouse bridge active');
                 }
                 function installInput() {
                     installDesktopTouch();
