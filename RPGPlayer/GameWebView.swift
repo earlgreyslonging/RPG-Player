@@ -520,7 +520,7 @@ struct GameWebView: UIViewRepresentable {
                     try {
                         var map=window.$gameMap, scene=window.SceneManager && SceneManager._scene;
                         var ip=map && map._interpreter;
-                        var cmd=ip && ip.currentCommand && ip.currentCommand();
+                        var cmd=ip && ip._list && ip._list[ip._index];
                         log('Click trace '+stage+' map='+(map&&map.mapId())+' event='+(ip&&ip._eventId)+' index='+(ip&&ip._index)+' cmd='+(cmd&&cmd.code)+' lock='+(window.$gameTemp&&$gameTemp._uiSeqBlockInput)+' pressed='+TouchInput.isPressed()+' trigger='+TouchInput.isTriggered()+' release='+TouchInput.isReleased()+' xy='+TouchInput.x+','+TouchInput.y);
                         if(stage==='after down' && map){
                             var x=map.canvasToMapX(p.x),y=map.canvasToMapY(p.y);
@@ -587,7 +587,7 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 34 click diagnostics active');
+                    log('Build 35 click diagnostics active');
                 }
                 function installInput() {
                     installDesktopTouch();
