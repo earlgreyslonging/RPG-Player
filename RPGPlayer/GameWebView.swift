@@ -320,6 +320,17 @@ struct GameWebView: UIViewRepresentable {
                         return true;
                     }
                     if (window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput) { log('Game sequence input lock: '+key); return false; }
+                    if(window.Scene_Picture_Gallery && scene instanceof Scene_Picture_Gallery && scene._w_list && scene.show){
+                        var list=scene._w_list;
+                        if(scene.show[0]){
+                            if(key==='escape'||key==='ok'){scene.return_to_data_list();log('Gallery return to list');return true;}
+                        }else if(list.active && !SceneManager.isSceneChanging()){
+                            if(key==='escape'){list.processCancel();log('Gallery exit');return true;}
+                            if(key==='ok'){list.processOk();log('Gallery confirm index='+list.index()+' unlocked='+list.isCurrentItemEnabled(list.index()));return true;}
+                            var move={up:'cursorUp',down:'cursorDown',left:'cursorLeft',right:'cursorRight',pageup:'cursorPageup',pagedown:'cursorPagedown'}[key];
+                            if(move && typeof list[move]==='function'){var before=list.index();list[move](true);if(before!==list.index())SoundManager.playCursor();log('Gallery selection '+list.index());return true;}
+                        }
+                    }
                     // Map Escape must reach CallMenu and HideDialogueBox through the engine.
                     var isMap = window.Scene_Map && scene instanceof Scene_Map;
                     var mapEscape = key === 'escape' && isMap;
@@ -596,7 +607,7 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 36 direct map event input active');
+                    log('Build 37 gallery input active');
                 }
                 function installInput() {
                     installDesktopTouch();
