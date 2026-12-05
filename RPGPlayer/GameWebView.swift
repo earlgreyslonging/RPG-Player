@@ -323,6 +323,12 @@ struct GameWebView: UIViewRepresentable {
                     // Map Escape must reach CallMenu and HideDialogueBox through the engine.
                     var isMap = window.Scene_Map && scene instanceof Scene_Map;
                     var mapEscape = key === 'escape' && isMap;
+                    // The original VN Back sprite has its own exit handler, not Escape.
+                    if(isMap && key==='escape' && window.AutoButton && AutoButton._btnAuto2 && AutoButton._container && AutoButton._container.parent===scene && AutoButton._btnAuto2.isActive() && AutoButton._container.opacity>0){
+                        AutoButton._btnAuto2.callClickHandler();
+                        log('Original VN Back button');
+                        return true;
+                    }
                     if(isMap && sequenceMenu(key))return true;
                     var choice = scene && scene._messageWindow && scene._messageWindow._choiceWindow;
                     if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
@@ -499,7 +505,70 @@ struct GameWebView: UIViewRepresentable {
                     wrapped._rpgClick=true;
                     Scene_Map.prototype.updateDestination=wrapped;
                 }
+                // Translate a primary finger into the original desktop mouse lifecycle.
+                // Queue transitions across engine frames so a quick tap cannot lose its down/up pair.
+                var mouseQueue=[], finger=null, mouseHeld=false, lastMouse=null;
+                function canvasPoint(t){
+                    if(!window.Graphics || !Graphics._canvas)return null;
+                    var x=Graphics.pageToCanvasX(t.pageX),y=Graphics.pageToCanvasY(t.pageY);
+                    return {x:x,y:y,pageX:t.pageX,pageY:t.pageY};
+                }
+                function mouseEvent(type,p){
+                    return {type:type,button:0,buttons:type==='mouseup'?0:1,pageX:p.pageX,pageY:p.pageY,clientX:p.pageX-window.scrollX,clientY:p.pageY-window.scrollY,preventDefault:function(){}};
+                }
+                function installDesktopTouch(){
+                    if(!window.TouchInput || !window.Graphics || !Graphics._canvas || TouchInput._rpgDesktopTouch)return;
+                    TouchInput._rpgDesktopTouch=true;
+                    var original=TouchInput.update;
+                    TouchInput.update=function(){
+                        if(mouseQueue.length){
+                            var item=mouseQueue.shift(),p=item.point;
+                            if(item.type==='down'){
+                                this._onMouseMove(mouseEvent('mousemove',p));
+                                this._onMouseDown(mouseEvent('mousedown',p));
+                                mouseHeld=true;
+                            }else if(item.type==='move'){
+                                this._onMouseMove(mouseEvent('mousemove',p));
+                            }else{
+                                this._onMouseUp(mouseEvent('mouseup',p));
+                                mouseHeld=false;
+                            }
+                            lastMouse=p;
+                        }
+                        return original.apply(this,arguments);
+                    };
+                    function capture(e){
+                        if(e.type==='touchstart' && finger===null){
+                            var t=e.changedTouches[0],p=canvasPoint(t);
+                            if(!p || !Graphics.isInsideCanvas(p.x,p.y))return;
+                            if(e.target!==Graphics._canvas && e.target!==Graphics._upperCanvas)return;
+                            finger=t.identifier;
+                            mouseQueue.push({type:'down',point:p});
+                        }else if(finger!==null){
+                            for(var i=0;i<e.changedTouches.length;i++){
+                                var t=e.changedTouches[i];if(t.identifier!==finger)continue;
+                                var p=canvasPoint(t);if(!p)continue;
+                                var type=e.type==='touchmove'?'move':'up';
+                                if(type==='move' && mouseQueue.length && mouseQueue[mouseQueue.length-1].type==='move')mouseQueue.pop();
+                                mouseQueue.push({type:type,point:p});
+                                if(type==='up')finger=null;
+                                break;
+                            }
+                        }else return;
+                        e.preventDefault();e.stopImmediatePropagation();
+                    }
+                    ['touchstart','touchmove','touchend','touchcancel'].forEach(function(type){document.addEventListener(type,capture,{capture:true,passive:false});});
+                    function reset(){
+                        mouseQueue=[];finger=null;
+                        if(mouseHeld && lastMouse)TouchInput._onMouseUp(mouseEvent('mouseup',lastMouse));
+                        mouseHeld=false;
+                    }
+                    window.addEventListener('blur',reset);
+                    document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
+                    log('Desktop mouse touch bridge active');
+                }
                 function installInput() {
+                    installDesktopTouch();
                     installMapClick();
                     if(!window.Input || !Input.update || Input.update._rpgFrameInput)return;
                     var original=Input.update;
