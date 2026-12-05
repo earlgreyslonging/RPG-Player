@@ -371,18 +371,18 @@ struct GameWebView: UIViewRepresentable {
                         }
                     }
                     // Route controller input through the active selectable window's own handlers.
-                    if(isMap && scene && window.Window_Selectable && !SceneManager.isSceneChanging()){
+                    if(scene && window.Window_Selectable && !SceneManager.isSceneChanging()){
                         var windows=[];
                         function collect(node){
-                            if(!node)return;
+                            if(!node || node.visible===false)return;
                             if(node instanceof Window_Selectable && node.active && node.visible && node.isOpen())windows.push(node);
                             if(node.children)node.children.forEach(collect);
                         }
-                        collect(scene._windowLayer || scene);
+                        collect(scene);
                         var w=windows[windows.length-1];
                         if(w && w!==choice){
                             var direction={up:'cursorUp',down:'cursorDown',left:'cursorLeft',right:'cursorRight'}[key];
-                            if(direction && w.isCursorMovable()){
+                            if(direction && typeof w[direction]==='function' && (w.isCursorMovable() || key==='left' || key==='right')){
                                 var previous=w.index();
                                 w[direction](true);
                                 if(previous!==w.index())SoundManager.playCursor();
@@ -607,7 +607,7 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 37 gallery input active');
+                    log('Build 38 universal menu input active');
                 }
                 function installInput() {
                     installDesktopTouch();
