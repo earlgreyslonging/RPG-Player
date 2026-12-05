@@ -323,6 +323,7 @@ struct GameWebView: UIViewRepresentable {
                     // Map Escape must reach CallMenu and HideDialogueBox through the engine.
                     var isMap = window.Scene_Map && scene instanceof Scene_Map;
                     var mapEscape = key === 'escape' && isMap;
+                    if(isMap && sequenceMenu(key))return true;
                     var choice = scene && scene._messageWindow && scene._messageWindow._choiceWindow;
                     if (!choice && scene && scene._windowLayer && window.Window_ChoiceList) {
                         choice = scene._windowLayer.children.find(function(w){return w instanceof Window_ChoiceList && w.active;});
@@ -465,7 +466,41 @@ struct GameWebView: UIViewRepresentable {
                         setTimeout(function(){var spec=[ch.toUpperCase().charCodeAt(0),ch,''];emitKey('keydown',spec);emitKey('keypress',spec);emitKey('keyup',spec);},i*100);
                     });
                 };
+                var sequenceSelection={map:0,index:0};
+                function sequenceMenu(key){
+                    if(!window.$gameMap || !window.$gameMessage || !window.SceneManager)return false;
+                    var scene=SceneManager._scene, id=$gameMap.mapId();
+                    if([96,107,205].indexOf(id)<0 || !(scene instanceof Scene_Map) || !scene.isActive() || SceneManager.isSceneChanging() || $gameMessage.isBusy() || $gameMap.isEventRunning())return false;
+                    var events=$gameMap.events().filter(function(e){return e.page() && e.isClickTriggered && e.isClickTriggered();});
+                    var cards=events.filter(function(e){return e.y===2;}).sort(function(a,b){return a.x-b.x;});
+                    if(sequenceSelection.map!==id)sequenceSelection={map:id,index:0};
+                    if(key==='up'||key==='down'){
+                        if(!cards.length)return false;
+                        sequenceSelection.index=(sequenceSelection.index+(key==='down'?1:cards.length-1))%cards.length;
+                        log('Sequence card '+(sequenceSelection.index+1)+'/'+cards.length);
+                        if(window.SoundManager)SoundManager.playCursor();
+                        return true;
+                    }
+                    var target=key==='escape'?events.find(function(e){return e.x===22&&e.y===0;}):key==='ok'?cards[sequenceSelection.index]:null;
+                    if(target && target.onMouseClickTrigger){target.onMouseClickTrigger();log('Sequence menu event '+target.eventId());return true;}
+                    return false;
+                }
+                function installMapClick(){
+                    if(!window.Scene_Map || !Scene_Map.prototype.updateDestination || Scene_Map.prototype.updateDestination._rpgClick)return;
+                    var original=Scene_Map.prototype.updateDestination;
+                    var wrapped=function(){
+                        if(window.TouchInput && TouchInput.isTriggered() && this.isActive() && !SceneManager.isSceneChanging() && window.$gameMap && window.$gameMessage && !$gameMessage.isBusy() && !$gameMap.isEventRunning() && !(window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput)){
+                            var x=$gameMap.canvasToMapX(TouchInput.x),y=$gameMap.canvasToMapY(TouchInput.y);
+                            var event=$gameMap.eventsXy(x,y).find(function(e){return e.page() && e.isClickTriggered && e.isClickTriggered() && e.onMouseClickTrigger;});
+                            if(event){event.onMouseClickTrigger();log('Map click '+$gameMap.mapId()+' event='+event.eventId());return;}
+                        }
+                        return original.apply(this,arguments);
+                    };
+                    wrapped._rpgClick=true;
+                    Scene_Map.prototype.updateDestination=wrapped;
+                }
                 function installInput() {
+                    installMapClick();
                     if(!window.Input || !Input.update || Input.update._rpgFrameInput)return;
                     var original=Input.update;
                     var wrapped=function(){
