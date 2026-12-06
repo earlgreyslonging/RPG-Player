@@ -658,10 +658,42 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 45 baseline recovery + active-page hotspots');
+                    log('Build 46 lifecycle recovery + active-page hotspots');
                 }
                 // Build 42: preserve event progression and diagnose stalled transitions.
                 // Build 43: keep native save slots and diagnose scene readiness.
+                // Build 46: recover completed transfers without replaying events.
+                function installSceneLifecycleRepair() {
+                    if (!window.Game_Interpreter || !window.Game_Player || !window.SceneManager) return;
+                    var p = Game_Interpreter.prototype;
+                    if (p.updateWaitMode._rpg46) return;
+                    var base = p.updateWaitMode;
+                    p.updateWaitMode = function() {
+                        if (this._waitMode === 'transfer' && window.$gamePlayer && !$gamePlayer.isTransferring()) {
+                            this._waitMode = '';
+                            log('B46 completed transfer wait cleared');
+                            return false;
+                        }
+                        return base.apply(this, arguments);
+                    };
+                    p.updateWaitMode._rpg46 = true;
+                    var lastScene = null;
+                    var lastState = '';
+                    setInterval(function(){
+                        var sc = SceneManager._scene;
+                        if (!sc || document.hidden) return;
+                        var it = window.$gameMap && $gameMap && $gameMap._interpreter;
+                        var state = JSON.stringify({scene:sc.constructor.name,started:SceneManager._sceneStarted,active:sc.isActive&&sc.isActive(),event:it&&it._eventId,index:it&&it._index,wait:it&&it._waitMode,code:it&&it._list&&it._list[it._index]&&it._list[it._index].code,changing:SceneManager.isSceneChanging()});
+                        if(sc!==lastScene || state!==lastState){lastScene=sc;lastState=state;log('B46 lifecycle '+state);}
+                        if (!SceneManager._sceneStarted && window.ImageManager && ImageManager._imageCache) {
+                            var items=ImageManager._imageCache._items||{};
+                            Object.keys(items).forEach(function(k){var b=items[k].bitmap;if(b&&b.isError&&b.isError()&&!b._rpg46Reported){b._rpg46Reported=true;log('B46 failed image '+k);}});
+                        }
+                    },1000);
+                    log('Build 46 lifecycle repair active');
+                }
+                window.addEventListener('load', installSceneLifecycleRepair, true);
+                setInterval(installSceneLifecycleRepair, 250);
                 function installTransitionRecovery() {
                     if (!window.Game_Interpreter || !window.SceneManager || !window.Graphics) return;
                     var proto = Game_Interpreter.prototype;
