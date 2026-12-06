@@ -601,8 +601,9 @@ struct GameWebView: UIViewRepresentable {
                     TouchInput.update=function(){
                         if(mouseQueue.length){
                             var item=mouseQueue.shift(),p=item.point;
-                            if(item.type==='down'){
+                            if(item.type==='hover'){
                                 dispatchMouse('mousemove',p,0);
+                            }else if(item.type==='down'){
                                 dispatchMouse('mousedown',p,1);
                                 mouseHeld=true;
                                 log('Mouse down '+p.x+','+p.y);
@@ -617,7 +618,7 @@ struct GameWebView: UIViewRepresentable {
                             lastMouse=p;
                         }
                         var result=original.apply(this,arguments);
-                        if(item && item.type!=='move')traceClick('after '+item.type,item.point);
+                        if(item && item.type!=='move' && item.type!=='hover')traceClick('after '+item.type,item.point);
                         if(item && item.type==='down' && window.$gameMap && window.$dataMap && window.SceneManager && window.Scene_Map && SceneManager._scene instanceof Scene_Map && SceneManager._scene.isActive() && !SceneManager.isSceneChanging() && !$gameMap.isEventRunning() && window.$gameMessage && !$gameMessage.isBusy() && !(window.$gameTemp && $gameTemp._uiSequenceActive && $gameTemp._uiSeqBlockInput)){
                             var tx=$gameMap.canvasToMapX(TouchInput.x),ty=$gameMap.canvasToMapY(TouchInput.y);
                             var hit=$gameMap.eventsXy(tx,ty).find(function(e){return hasClickTrigger(e);});
@@ -635,7 +636,8 @@ struct GameWebView: UIViewRepresentable {
                             if(!p || !Graphics.isInsideCanvas(p.x,p.y))return;
                             if(e.target && e.target.closest && e.target.closest('input,textarea,button,select,[contenteditable=true]'))return;
                             finger=t.identifier;
-                            mouseQueue.push({type:'down',point:p});
+                            // Give picture choices two updates to select the hovered item before pressing.
+                            mouseQueue.push({type:'hover',point:p},{type:'hover',point:p},{type:'down',point:p});
                             handled=true;
                         }else if(finger!==null){
                             for(var i=0;i<e.changedTouches.length;i++){
