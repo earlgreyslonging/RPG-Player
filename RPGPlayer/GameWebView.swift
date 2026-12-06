@@ -658,117 +658,26 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 46 lifecycle recovery + active-page hotspots');
+                    log('Build 47 clean lifecycle + active-page hotspots');
                 }
                 // Build 42: preserve event progression and diagnose stalled transitions.
                 // Build 43: keep native save slots and diagnose scene readiness.
-                // Build 46: recover completed transfers without replaying events.
-                function installSceneLifecycleRepair() {
-                    if (!window.Game_Interpreter || !window.Game_Player || !window.SceneManager) return;
-                    var p = Game_Interpreter.prototype;
-                    if (p.updateWaitMode._rpg46) return;
-                    var base = p.updateWaitMode;
-                    p.updateWaitMode = function() {
-                        if (this._waitMode === 'transfer' && window.$gamePlayer && !$gamePlayer.isTransferring()) {
-                            this._waitMode = '';
-                            log('B46 completed transfer wait cleared');
-                            return false;
-                        }
-                        return base.apply(this, arguments);
-                    };
-                    p.updateWaitMode._rpg46 = true;
-                    var lastScene = null;
-                    var lastState = '';
+                // Build 47: one passive lifecycle monitor; preserve original interpreter.
+                var lifecycle47Installed = false;
+                function installLifecycle47() {
+                    if (lifecycle47Installed || !window.SceneManager || !window.Game_Interpreter) return;
+                    lifecycle47Installed = true;
+                    var last = '';
                     setInterval(function(){
-                        var sc = SceneManager._scene;
-                        if (!sc || document.hidden) return;
-                        var it = window.$gameMap && $gameMap && $gameMap._interpreter;
-                        var state = JSON.stringify({scene:sc.constructor.name,started:SceneManager._sceneStarted,active:sc.isActive&&sc.isActive(),event:it&&it._eventId,index:it&&it._index,wait:it&&it._waitMode,code:it&&it._list&&it._list[it._index]&&it._list[it._index].code,changing:SceneManager.isSceneChanging()});
-                        if(sc!==lastScene || state!==lastState){lastScene=sc;lastState=state;log('B46 lifecycle '+state);}
-                        if (!SceneManager._sceneStarted && window.ImageManager && ImageManager._imageCache) {
-                            var items=ImageManager._imageCache._items||{};
-                            Object.keys(items).forEach(function(k){var b=items[k].bitmap;if(b&&b.isError&&b.isError()&&!b._rpg46Reported){b._rpg46Reported=true;log('B46 failed image '+k);}});
-                        }
+                        var sc=SceneManager._scene;
+                        if(!sc || document.hidden)return;
+                        var state=JSON.stringify({scene:sc.constructor.name,started:SceneManager._sceneStarted,active:sc.isActive&&sc.isActive(),stopped:SceneManager._stopped});
+                        if(state!==last){last=state;log('B47 lifecycle '+state);}
                     },1000);
-                    log('Build 46 lifecycle repair active');
+                    log('Build 47 single lifecycle monitor active');
                 }
-                window.addEventListener('load', installSceneLifecycleRepair, true);
-                setInterval(installSceneLifecycleRepair, 250);
-                function installTransitionRecovery() {
-                    if (!window.Game_Interpreter || !window.SceneManager || !window.Graphics) return;
-                    var proto = Game_Interpreter.prototype;
-                    if (!proto.updateWaitMode || proto.updateWaitMode._rpg42) return;
-                    var base = proto.updateWaitMode;
-                    var wait = function() {
-                        // WebKit can finish a video without delivering the engine's end callback.
-                        // Only reconcile a genuinely ended video, never skip an active movie.
-                        var v = Graphics._video;
-                        if (this._waitMode === 'video' && v && v.ended &&
-                            !Graphics._videoLoading && Graphics.isVideoPlaying &&
-                            Graphics.isVideoPlaying() && typeof Graphics._onVideoEnd === 'function') {
-                            log('B42 recovering completed video');
-                            Graphics._onVideoEnd();
-                        }
-                        return base.apply(this, arguments);
-                    };
-                    wait._rpg42 = true;
-                    proto.updateWaitMode = wait;
-                    function trace(obj, key, label) {
-                        if (!obj || typeof obj[key] !== 'function') return;
-                        var original = obj[key];
-                        obj[key] = function() {
-                            log('B42 '+label+' '+JSON.stringify(Array.prototype.slice.call(arguments).filter(function(x){return typeof x==='number'||typeof x==='string';})));
-                            return original.apply(this, arguments);
-                        };
-                    }
-                    if (window.Game_Player) {
-                        trace(Game_Player.prototype,'reserveTransfer','reserve transfer');
-                        trace(Game_Player.prototype,'performTransfer','perform transfer');
-                    }
-                    if (window.DataManager) trace(DataManager,'loadMapData','load map');
-                    var recoveredEvents = new WeakSet();
-                    var last = '', since = 0, reported = false;
-                    setInterval(function(){
-                        if (document.hidden || !window.$gameMap || !window.$gamePlayer) {last='';return;}
-                        var it = $gameMap._interpreter;
-                        if (!it || !it.isRunning || !it.isRunning()) {last='';return;}
-                        while (it._childInterpreter && it._childInterpreter.isRunning()) it=it._childInterpreter;
-                        var cmd=it._list && it._list[it._index];
-                        var scene=SceneManager._scene;
-                        var v=Graphics._video;
-                        var state={map:$gameMap.mapId(),event:it._eventId,index:it._index,length:it._list&&it._list.length,code:cmd&&cmd.code,wait:it._waitMode,count:it._waitCount,transfer:$gamePlayer.isTransferring(),target:$gamePlayer._newMapId,scene:scene&&scene.constructor.name,active:scene&&scene.isActive&&scene.isActive(),changing:SceneManager.isSceneChanging(),brightness:window.$gameScreen&&$gameScreen.brightness(),video:v&&{ended:v.ended,paused:v.paused,ready:v.readyState},videoLoading:Graphics._videoLoading};
-                        var signature=JSON.stringify(state);
-                        if(signature!==last){last=signature;since=Date.now();reported=false;return;}
-                        if(!reported && Date.now()-since>=8000){
-                            reported=true;log('B42 stalled '+signature);
-                            // Recover only an original, explicit transfer at the end of the live event.
-                            // Never infer a destination from a map number or a saved command index.
-                            var previous=it._list && it._list[it._index-1];
-                            var args=previous && previous.parameters;
-                            if (!window.Scene_Map || !(scene instanceof Scene_Map) ||
-                                !scene.isActive() || SceneManager.isSceneChanging() ||
-                                !window.$gameMessage || $gameMessage.isBusy() ||
-                                !window.$gameParty || $gameParty.inBattle() ||
-                                !cmd || cmd.code!==0 || it._index!==it._list.length-1 ||
-                                (it._waitMode && it._waitMode!=='transfer') || it._waitCount>0 ||
-                                !previous || previous.code!==201 || !args || args[0]!==0 ||
-                                !Number.isInteger(args[1]) || args[1]<=0 || args[1]===$gameMap.mapId()) return;
-                            if ($gamePlayer.isTransferring() && $gamePlayer._newMapId!==args[1]) return;
-                            // Store the guard outside serialized game objects.
-                            if (recoveredEvents.has(it)) return;
-                            recoveredEvents.add(it);
-                            if (!$gamePlayer.isTransferring()) {
-                                $gamePlayer.reserveTransfer(args[1],args[2],args[3],args[4],args[5]);
-                                it.setWaitMode('transfer');
-                            }
-                            log('B42 retry original terminal transfer '+JSON.stringify(args));
-                            if (typeof scene.updateTransferPlayer==='function') scene.updateTransferPlayer();
-                        }
-                    },500);
-                    log('Build 42 transition recovery active');
-                }
-                window.addEventListener('load', installTransitionRecovery, true);
-                setInterval(installTransitionRecovery, 250);
+                window.addEventListener('load',installLifecycle47,true);
+                setInterval(installLifecycle47,250);
                 function installInput() {
                     installDesktopTouch();
                     installMapClick();
