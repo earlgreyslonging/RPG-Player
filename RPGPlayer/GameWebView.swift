@@ -420,6 +420,39 @@ struct GameWebView: UIViewRepresentable {
                             return true;
                         }
                     }
+                    // Number input windows use vertical directions to modify a digit, not move the cursor.
+                    // Give the native RPG Maker window its input before generic selectable windows.
+                    if(scene && window.Window_NumberInput && !SceneManager.isSceneChanging()){
+                        var numberWindow = scene._messageWindow && scene._messageWindow._numberWindow;
+                        if(!(numberWindow instanceof Window_NumberInput && numberWindow.active && numberWindow.visible && numberWindow.isOpen()) && scene._windowLayer){
+                            numberWindow=scene._windowLayer.children.find(function(w){
+                                return w instanceof Window_NumberInput && w.active && w.visible && w.isOpen();
+                            });
+                        }
+                        if(numberWindow && numberWindow.active && numberWindow.visible && numberWindow.isOpen()){
+                            if(key==='up'||key==='down'){
+                                var digitDelta=key==='up'?1:-1;
+                                if(typeof numberWindow.changeDigit==='function'){
+                                    numberWindow.changeDigit(digitDelta > 0);
+                                    log('Number digit '+key+' index='+numberWindow.index()+' value='+numberWindow._number);
+                                }
+                                return true;
+                            }
+                            if(key==='left'||key==='right'){
+                                var digitMove=key==='left'?'cursorLeft':'cursorRight';
+                                if(typeof numberWindow[digitMove]==='function'){
+                                    numberWindow[digitMove](true);
+                                    log('Number cursor '+key+' index='+numberWindow.index());
+                                }
+                                return true;
+                            }
+                            if(key==='ok'){
+                                if(typeof numberWindow.processOk==='function')numberWindow.processOk();
+                                log('Number submitted '+numberWindow._number);
+                                return true;
+                            }
+                        }
+                    }
                     // Route controller input through the active selectable window's own handlers.
                     if(scene && window.Window_Selectable && !SceneManager.isSceneChanging()){
                         var windows=[];
