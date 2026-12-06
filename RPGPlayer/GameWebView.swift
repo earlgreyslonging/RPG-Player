@@ -71,7 +71,7 @@ struct GameWebView: UIViewRepresentable {
                 var recoveryAttempts = 0;
                 var recoveryTimer = null;
                 window.rpgRecoverResources = function() {
-                    log('Build 41 local server recovery check complete');
+                    log('Build 42 local server recovery check complete');
                     if (!recoveryPending || recoveryTimer || document.hidden || recoveryAttempts >= 3) return;
                     recoveryTimer = setTimeout(function(){
                         recoveryTimer = null;
@@ -658,7 +658,7 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 41 background recovery + active-page hotspots');
+                    log('Build 42 background recovery + active-page hotspots');
                 }
                 // Build 42: preserve event progression and diagnose stalled transitions.
                 function installTransitionRecovery() {
@@ -693,6 +693,7 @@ struct GameWebView: UIViewRepresentable {
                         trace(Game_Player.prototype,'performTransfer','perform transfer');
                     }
                     if (window.DataManager) trace(DataManager,'loadMapData','load map');
+                    var recoveredEvents = new WeakSet();
                     var last = '', since = 0, reported = false;
                     setInterval(function(){
                         if (document.hidden || !window.$gameMap || !window.$gamePlayer) {last='';return;}
@@ -705,7 +706,31 @@ struct GameWebView: UIViewRepresentable {
                         var state={map:$gameMap.mapId(),event:it._eventId,index:it._index,length:it._list&&it._list.length,code:cmd&&cmd.code,wait:it._waitMode,count:it._waitCount,transfer:$gamePlayer.isTransferring(),target:$gamePlayer._newMapId,scene:scene&&scene.constructor.name,active:scene&&scene.isActive&&scene.isActive(),changing:SceneManager.isSceneChanging(),brightness:window.$gameScreen&&$gameScreen.brightness(),video:v&&{ended:v.ended,paused:v.paused,ready:v.readyState},videoLoading:Graphics._videoLoading};
                         var signature=JSON.stringify(state);
                         if(signature!==last){last=signature;since=Date.now();reported=false;return;}
-                        if(!reported && Date.now()-since>=8000){reported=true;log('B42 stalled '+signature);}
+                        if(!reported && Date.now()-since>=8000){
+                            reported=true;log('B42 stalled '+signature);
+                            // Recover only an original, explicit transfer at the end of the live event.
+                            // Never infer a destination from a map number or a saved command index.
+                            var previous=it._list && it._list[it._index-1];
+                            var args=previous && previous.parameters;
+                            if (!window.Scene_Map || !(scene instanceof Scene_Map) ||
+                                !scene.isActive() || SceneManager.isSceneChanging() ||
+                                !window.$gameMessage || $gameMessage.isBusy() ||
+                                !window.$gameParty || $gameParty.inBattle() ||
+                                !cmd || cmd.code!==0 || it._index!==it._list.length-1 ||
+                                (it._waitMode && it._waitMode!=='transfer') || it._waitCount>0 ||
+                                !previous || previous.code!==201 || !args || args[0]!==0 ||
+                                !Number.isInteger(args[1]) || args[1]<=0 || args[1]===$gameMap.mapId()) return;
+                            if ($gamePlayer.isTransferring() && $gamePlayer._newMapId!==args[1]) return;
+                            // Store the guard outside serialized game objects.
+                            if (recoveredEvents.has(it)) return;
+                            recoveredEvents.add(it);
+                            if (!$gamePlayer.isTransferring()) {
+                                $gamePlayer.reserveTransfer(args[1],args[2],args[3],args[4],args[5]);
+                                it.setWaitMode('transfer');
+                            }
+                            log('B42 retry original terminal transfer '+JSON.stringify(args));
+                            if (typeof scene.updateTransferPlayer==='function') scene.updateTransferPlayer();
+                        }
                     },500);
                     log('Build 42 transition recovery active');
                 }
