@@ -1,5 +1,28 @@
 # RPG Player playtest report
 
+## 2026-12-06 — Build 49
+
+Build 48 failed the user's native iPhone test. The blank Load Data screen and inactive map transitions persisted. Windows gameplay remains the reference for game progression, while RPG Player must preserve its iPhone controls, offline import and play, and existing saves.
+
+- Build 49 source: [21c1f27](https://github.com/earlgreyslonging/RPG-Player/commit/21c1f27a095683943517c2b63b85317924e044c1). [iPhone build workflow](https://github.com/earlgreyslonging/RPG-Player/actions/runs/47654607605).
+- The native HTTP server tries an exact in-root file first, then walks path components using unique case-insensitive matches. The fallback rejects ambiguous names, traversal, and symlinks that escape the game folder. It serves the original encrypted bytes and applies to `.rpgmvp` as well as other assets.
+- Bundle metadata now takes its build number from `CURRENT_PROJECT_VERSION=49`. The library footer and exported diagnostics read `CFBundleVersion`. Historical hard-coded diagnostic build labels were removed.
+- Readiness logging reports the scene, started/active flags, engine frame, pending map data, and pending bitmap paths and states. It samples state without calling `isReady()`, changing scene flags, or advancing events. No save files, storage keys, bundle ID, or loopback port were changed.
+
+| Check | Result |
+| --- | --- |
+| Encrypted filename on a case-sensitive lookup | `img/pictures/ending1.rpgmvp` returned 404. The tree contains `Ending1.rpgmvp`. Enabling case fallback returned 200 with identical encrypted bytes. |
+| Scene_Load with controlled missing bitmap | In Chromium, reserving the real ending image while creating the normal Load scene reproduced `started=false`, `active=false`. The cache showed one pending bitmap, `img/pictures/ending1.png` in `decrypting`, while the network recorded the encrypted-file 404. With fallback enabled, the same scene became active and Back returned to the title. |
+| Scene_Map with controlled missing bitmap | Reserving the same image during the Map149 transfer gave `mapData=true`, `mapLoaded=true`, one pending image in `decrypting`, and both lifecycle flags false. With fallback enabled, Map149 became active and Story transferred to Map014. |
+| iPhone-profile Chromium | The legacy inline-video shim could leave the logo video paused despite a ready media element. With a harness-only override to simulate modern inline playback, headful Chromium reached the title. That override is absent from the iPhone app. |
+| iPhone-profile Playwright WebKit | Installed and attempted the original game and the Build 49 patch. Both Windows WebKit runs stopped during boot when the game reported that Web Audio was unavailable. This prevented a WebKit gameplay comparison and does not establish iPhone WKWebView behavior. |
+| Media AbortError | Chromium reproduced the warning by interrupting a pending media play request with a pause. The actual game also logged this warning in an active title scene and after the Load scene had started. The warning alone did not explain the readiness stall. Build 49 adds scene and video context to future native traces. |
+| Swift resolver tests | The macOS workflow passed the synthetic encrypted-file, case mismatch, missing-file, traversal, and escaping-symlink checks. |
+
+### Native verification still needed
+
+The case-sensitive fixture establishes the mechanism that can leave both scenes inactive. It does not establish that the ending image is the only pending asset in the affected iPhone session. The fixture deliberately reserved the known image to isolate the failure. In Build 49, reproduce Load File or Start on the installed app and capture the in-app DEBUG trace if either remains blank. A false `mapData` points to the map JSON or local-server path. A pending bitmap list with map data already loaded points to image retrieval or decoding. Real-device background recovery, media playback, and the user's existing saves remain native checks. No proprietary game files, screenshots, or save data are included in these commits.
+
 ## 2026-12-06 — Build 48
 
 Tested The Forest Legends v14.9 from a local extraction using Edge on Windows. The patched runs injected the JavaScript from `GameWebView.swift` at document start, with native bridge calls stubbed and separate browser storage. The baseline used the original game in Edge. Native iOS behavior requires device testing.
