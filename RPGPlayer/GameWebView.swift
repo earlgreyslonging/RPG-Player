@@ -43,7 +43,7 @@ struct GameWebView: UIViewRepresentable {
                 window.rpgDiagnosticLogs = logs;
                 function log(message) {
                     logs.push(String(message));
-                    if (logs.length > 100) logs.shift();
+                    if (logs.length > 300) logs.shift();
                     var panel = document.getElementById('rpg-debug-log');
                     if (panel) { panel.textContent = logs.join(String.fromCharCode(10)); panel.scrollTop = panel.scrollHeight; }
                 }
@@ -660,6 +660,57 @@ struct GameWebView: UIViewRepresentable {
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
                     log('Build 41 background recovery + active-page hotspots');
                 }
+                // Build 42: preserve event progression and diagnose stalled transitions.
+                function installTransitionRecovery() {
+                    if (!window.Game_Interpreter || !window.SceneManager || !window.Graphics) return;
+                    var proto = Game_Interpreter.prototype;
+                    if (!proto.updateWaitMode || proto.updateWaitMode._rpg42) return;
+                    var base = proto.updateWaitMode;
+                    var wait = function() {
+                        // WebKit can finish a video without delivering the engine's end callback.
+                        // Only reconcile a genuinely ended video, never skip an active movie.
+                        var v = Graphics._video;
+                        if (this._waitMode === 'video' && v && v.ended &&
+                            !Graphics._videoLoading && Graphics.isVideoPlaying &&
+                            Graphics.isVideoPlaying() && typeof Graphics._onVideoEnd === 'function') {
+                            log('B42 recovering completed video');
+                            Graphics._onVideoEnd();
+                        }
+                        return base.apply(this, arguments);
+                    };
+                    wait._rpg42 = true;
+                    proto.updateWaitMode = wait;
+                    function trace(obj, key, label) {
+                        if (!obj || typeof obj[key] !== 'function') return;
+                        var original = obj[key];
+                        obj[key] = function() {
+                            log('B42 '+label+' '+JSON.stringify(Array.prototype.slice.call(arguments).filter(function(x){return typeof x==='number'||typeof x==='string';})));
+                            return original.apply(this, arguments);
+                        };
+                    }
+                    if (window.Game_Player) {
+                        trace(Game_Player.prototype,'reserveTransfer','reserve transfer');
+                        trace(Game_Player.prototype,'performTransfer','perform transfer');
+                    }
+                    if (window.DataManager) trace(DataManager,'loadMapData','load map');
+                    var last = '', since = 0, reported = false;
+                    setInterval(function(){
+                        if (document.hidden || !window.$gameMap || !window.$gamePlayer) {last='';return;}
+                        var it = $gameMap._interpreter;
+                        if (!it || !it.isRunning || !it.isRunning()) {last='';return;}
+                        while (it._childInterpreter && it._childInterpreter.isRunning()) it=it._childInterpreter;
+                        var cmd=it._list && it._list[it._index];
+                        var scene=SceneManager._scene;
+                        var v=Graphics._video;
+                        var state={map:$gameMap.mapId(),event:it._eventId,index:it._index,length:it._list&&it._list.length,code:cmd&&cmd.code,wait:it._waitMode,count:it._waitCount,transfer:$gamePlayer.isTransferring(),target:$gamePlayer._newMapId,scene:scene&&scene.constructor.name,active:scene&&scene.isActive&&scene.isActive(),changing:SceneManager.isSceneChanging(),brightness:window.$gameScreen&&$gameScreen.brightness(),video:v&&{ended:v.ended,paused:v.paused,ready:v.readyState},videoLoading:Graphics._videoLoading};
+                        var signature=JSON.stringify(state);
+                        if(signature!==last){last=signature;since=Date.now();reported=false;return;}
+                        if(!reported && Date.now()-since>=8000){reported=true;log('B42 stalled '+signature);}
+                    },500);
+                    log('Build 42 transition recovery active');
+                }
+                window.addEventListener('load', installTransitionRecovery, true);
+                setInterval(installTransitionRecovery, 250);
                 function installInput() {
                     installDesktopTouch();
                     installMapClick();
