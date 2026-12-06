@@ -343,7 +343,7 @@ struct ContentView: View {
 
                     // MARK: - Footer
 
-                    Text("Offline • No subscriptions • Continuous launch build 28")
+                    Text("Offline • No subscriptions • Build \(GameWebView.buildNumber)")
                         .font(.caption)
                         .foregroundStyle(.gray)
                         .padding(.bottom, 12)

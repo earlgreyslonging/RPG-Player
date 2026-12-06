@@ -14,6 +14,11 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v4
 
+      - name: Test local asset resolution
+        run: |
+          swiftc RPGPlayer/GameAssetResolver.swift Tests/GameAssetResolverTests.swift -o "$RUNNER_TEMP/game-asset-tests"
+          "$RUNNER_TEMP/game-asset-tests"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

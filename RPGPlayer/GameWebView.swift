@@ -5,6 +5,9 @@ import AVFoundation
 
 struct GameWebView: UIViewRepresentable {
     let gameURL: URL
+    static var buildNumber: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -39,6 +42,7 @@ struct GameWebView: UIViewRepresentable {
 
             window.isIOSPlayer = true;
             (function() {
+                var buildLabel = "Build \(Self.buildNumber)";
                 var logs = [];
                 window.rpgDiagnosticLogs = logs;
                 function log(message) {
@@ -50,7 +54,20 @@ struct GameWebView: UIViewRepresentable {
                 window.addEventListener('error', function(e) {
                     log('ERROR: ' + (e.message || (e.target && e.target.src) || 'unknown'));
                 }, true);
-                window.addEventListener('unhandledrejection', function(e){log('PROMISE: '+String(e.reason));});
+                window.addEventListener('unhandledrejection', function(e){
+                    log('PROMISE: '+String(e.reason)+' '+mediaContext());
+                });
+                function mediaContext() {
+                    var sm = window.SceneManager, scene = sm && sm._scene;
+                    var video = window.Graphics && Graphics._video;
+                    return 'scene='+(scene && scene.constructor.name)+' started='+(sm && sm._sceneStarted)+
+                        ' hidden='+document.hidden+' videoReady='+(video && video.readyState)+
+                        ' videoNetwork='+(video && video.networkState)+
+                        ' legacyInline='+(video && video.classList.contains('IIV'));
+                }
+                document.addEventListener('abort', function(e) {
+                    if (e.target && e.target.tagName === 'VIDEO') log('Video abort '+mediaContext());
+                }, true);
                 var originalOpen = XMLHttpRequest.prototype.open;
                 XMLHttpRequest.prototype.open = function(method,url) {
                     this.addEventListener('loadend', function(){
@@ -71,7 +88,7 @@ struct GameWebView: UIViewRepresentable {
                 var recoveryAttempts = 0;
                 var recoveryTimer = null;
                 window.rpgRecoverResources = function() {
-                    log('Build 42 local server recovery check complete');
+                    log('Local server recovery check complete');
                     if (!recoveryPending || recoveryTimer || document.hidden || recoveryAttempts >= 3) return;
                     recoveryTimer = setTimeout(function(){
                         recoveryTimer = null;
@@ -124,7 +141,7 @@ struct GameWebView: UIViewRepresentable {
                     panel.style.cssText='display:none;position:fixed;top:48px;left:8px;right:8px;max-height:55vh;overflow:auto;white-space:pre-wrap;background:#111;color:#9f9;padding:8px;z-index:2147483647;font:11px monospace;';
                     toggle.addEventListener('click',function(){panel.style.display=panel.style.display==='none'?'block':'none';panel.textContent=logs.join(String.fromCharCode(10));});
                     document.body.appendChild(panel);
-                    log('Diagnostics build active');
+                    log(buildLabel + ' diagnostics active');
                 });
                 document.addEventListener('pointerdown',function(e){log('Touch '+Math.round(e.clientX)+','+Math.round(e.clientY)+' '+(e.target.textContent||'').slice(0,12));},true);
                 setInterval(debugHooks,250);
@@ -222,7 +239,7 @@ struct GameWebView: UIViewRepresentable {
                         return URL.createObjectURL(new Blob([data],{type:'audio/wav'}));
                     }
                     function volume(b){return Math.max(0,Math.min(1,b._volume*(typeof WebAudio._masterVolume==='number'?WebAudio._masterVolume:1)));}
-                    function resume(b){if(b._iosMedia && !document.hidden)b._iosMedia.play().catch(function(e){log('Media playback: '+e);});}
+                    function resume(b){if(b._iosMedia && !document.hidden)b._iosMedia.play().catch(function(e){log('Media playback: '+e+' '+mediaContext());});}
                     p._startPlaying=function(loop,offset){
                         this._removeEndTimer();this._removeNodes();
                         var b=this,a=new Audio(),url=wav(this._buffer);
@@ -249,12 +266,12 @@ struct GameWebView: UIViewRepresentable {
                 }
                 window.addEventListener('load',installMediaOutput,true);
                 setInterval(installMediaOutput,250);
-                document.addEventListener('visibilitychange',function(){mediaPlayers.forEach(function(b){if(document.hidden)b._iosMedia.pause();else b._iosMedia.play().catch(function(e){log('Media resume: '+e);});});});
+                document.addEventListener('visibilitychange',function(){mediaPlayers.forEach(function(b){if(document.hidden)b._iosMedia.pause();else b._iosMedia.play().catch(function(e){log('Media resume: '+e+' '+mediaContext());});});});
 
                 var audioRecoveryBusy = false;
                 window.rpgResumeAudio = function(force) {
                     if(document.hidden || audioRecoveryBusy) return;
-                    if(mediaPlayers.size){mediaPlayers.forEach(function(b){b._iosMedia.play().catch(function(e){log('Media recovery: '+e);});});log('Media recovery tracks '+mediaPlayers.size);return;}
+                    if(mediaPlayers.size){mediaPlayers.forEach(function(b){b._iosMedia.play().catch(function(e){log('Media recovery: '+e+' '+mediaContext());});});log('Media recovery tracks '+mediaPlayers.size);return;}
                     var wa=window.WebAudio, ctx=wa && wa._context;
                     if(!ctx) return;
                     audioRecoveryBusy=true;
@@ -660,26 +677,49 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 47 clean lifecycle + active-page hotspots');
+                    log('Touch bridge and active-page hotspots installed');
                 }
-                // Build 42: preserve event progression and diagnose stalled transitions.
-                // Build 43: keep native save slots and diagnose scene readiness.
-                // Build 47: one passive lifecycle monitor; preserve original interpreter.
-                var lifecycle47Installed = false;
-                function installLifecycle47() {
-                    if (lifecycle47Installed || !window.SceneManager || !window.Game_Interpreter) return;
-                    lifecycle47Installed = true;
-                    var last = '';
-                    setInterval(function(){
-                        var sc=SceneManager._scene;
-                        if(!sc || document.hidden)return;
-                        var state=JSON.stringify({scene:sc.constructor.name,started:SceneManager._sceneStarted,active:sc.isActive&&sc.isActive(),stopped:SceneManager._stopped});
-                        if(state!==last){last=state;log('B47 lifecycle '+state);}
-                    },1000);
-                    log('Build 47 single lifecycle monitor active');
-                }
-                window.addEventListener('load',installLifecycle47,true);
-                setInterval(installLifecycle47,250);
+                // Read the engine's state without calling isReady(), which can initialize maps.
+                var lastReadiness = '', lastWait = 0;
+                setInterval(function() {
+                    var sm = window.SceneManager, scene = sm && sm._scene;
+                    if (!scene || document.hidden) return;
+                    var state = {
+                        scene: scene.constructor.name,
+                        started: !!sm._sceneStarted,
+                        active: !!(scene.isActive && scene.isActive()),
+                        stopped: !!sm._stopped
+                    };
+                    if (!state.started) {
+                        if (scene._mapLoaded !== undefined) {
+                            state.mapLoaded = scene._mapLoaded;
+                            state.mapData = !!window.$dataMap;
+                            state.pendingMap = window.$gamePlayer && $gamePlayer._newMapId;
+                        }
+                        var cache = window.ImageManager && ImageManager._imageCache;
+                        var items = cache && cache._items;
+                        if (items) {
+                            var pending = Object.keys(items).filter(function(key) {
+                                var bitmap = items[key].bitmap;
+                                return bitmap && bitmap.isReady && !bitmap.isReady() &&
+                                    !(bitmap.isRequestOnly && bitmap.isRequestOnly());
+                            });
+                            state.pendingImages = pending.length;
+                            state.images = pending.slice(0, 12).map(function(key) {
+                                var bitmap = items[key].bitmap;
+                                return [bitmap.url || bitmap._url || key, bitmap._loadingState];
+                            });
+                        }
+                        state.engineError = window.DataManager && DataManager._errorUrl || undefined;
+                    }
+                    var signature = JSON.stringify(state), now = Date.now();
+                    if (signature !== lastReadiness || (!state.started && now - lastWait >= 5000)) {
+                        lastReadiness = signature;
+                        lastWait = now;
+                        state.frame = window.Graphics && Graphics.frameCount;
+                        log('Scene readiness ' + JSON.stringify(state));
+                    }
+                }, 1000);
                 function installInput() {
                     installDesktopTouch();
                     installMapClick();
@@ -825,23 +865,7 @@ struct GameWebView: UIViewRepresentable {
                     while: { $0 == "/" }
                 ))
 
-            let fileURL = gameFolder
-                .appendingPathComponent(relativePath)
-                .standardizedFileURL
-                .resolvingSymlinksInPath()
-
-            guard fileURL.path.hasPrefix(
-                gameFolder.path + "/"
-            ) else {
-                return .notFound
-            }
-
-            var isDirectory: ObjCBool = false
-
-            guard FileManager.default.fileExists(
-                atPath: fileURL.path,
-                isDirectory: &isDirectory
-            ), !isDirectory.boolValue else {
+            guard let fileURL = GameAssetResolver.file(in: gameFolder, at: relativePath) else {
                 return .notFound
             }
 
@@ -857,6 +881,7 @@ struct GameWebView: UIViewRepresentable {
                 "webp": "image/webp",
                 "gif": "image/gif",
                 "svg": "image/svg+xml",
+                "rpgmvp": "application/octet-stream",
                 "rpgmvo": "application/octet-stream",
                 "rpgmvm": "application/octet-stream",
                 "ogg": "audio/ogg",
@@ -1042,15 +1067,20 @@ struct GameWebView: UIViewRepresentable {
             webView?.evaluateJavaScript("window.rpgType && window.rpgType(" + literal + ")", completionHandler: nil)
         }
 
+        private func diagnosticMessage(_ result: Any?, _ error: Error?) -> String {
+            let logs = (result as? String) ?? error?.localizedDescription ?? "No logs available"
+            return "Build \(GameWebView.buildNumber)\n" + logs
+        }
+
         @objc func copyDiagnostics() {
             webView?.evaluateJavaScript("(window.rpgDiagnosticLogs || []).join(String.fromCharCode(10))") { result, error in
-                UIPasteboard.general.string = (result as? String) ?? error?.localizedDescription ?? "No logs available"
+                UIPasteboard.general.string = self.diagnosticMessage(result, error)
             }
         }
 
         @objc func openDiagnostics() {
             webView?.evaluateJavaScript("(window.rpgDiagnosticLogs || []).join(String.fromCharCode(10))") { result, error in
-                let message = (result as? String) ?? error?.localizedDescription ?? "No logs available"
+                let message = self.diagnosticMessage(result, error)
                 let alert = UIAlertController(title: "Runtime diagnostics", message: message, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "Copy", style: .default) { _ in UIPasteboard.general.string = message })
                 alert.addAction(UIAlertAction(title: "Close", style: .cancel))
