@@ -658,9 +658,49 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 42 background recovery + active-page hotspots');
+                    log('Build 43 background recovery + active-page hotspots');
                 }
                 // Build 42: preserve event progression and diagnose stalled transitions.
+                // Build 43: keep native save slots and diagnose scene readiness.
+                function installSaveRecovery() {
+                    if (!window.Scene_File || !window.DataManager || !window.StorageManager) return;
+                    var p = Scene_File.prototype;
+                    if (p.create._rpg43) return;
+                    var create = p.create;
+                    p.create = function() {
+                        var result = create.apply(this, arguments);
+                        var scene = this;
+                        try {
+                            var info = DataManager.loadGlobalInfo() || [];
+                            var slots = [];
+                            for (var i = 1; i <= DataManager.maxSavefiles(); i++) {
+                                if (StorageManager.exists(i)) slots.push(i + ':' + (info[i] ? 'metadata' : 'no metadata'));
+                            }
+                            log('B43 existing slots '+JSON.stringify(slots));
+                        } catch(e) { log('B43 storage check '+String(e)); }
+                        setTimeout(function() {
+                            if (SceneManager._scene !== scene || !scene._listWindow) return;
+                            var w = scene._listWindow;
+                            log('B43 file scene '+JSON.stringify({active:scene.isActive(),visible:w.visible,open:w.openness,items:w.maxItems(),width:w.width,height:w.height}));
+                            if (scene.isActive() && !SceneManager.isSceneChanging() && !(scene._fileCommandWindow && scene._fileCommandWindow.active)) {
+                                w.show(); w.open(); w.refresh(); w.activate();
+                                log('B43 refreshed original save list');
+                            }
+                            if (!scene.isActive() && window.ImageManager && ImageManager._imageCache) {
+                                var cache = ImageManager._imageCache._items || {};
+                                Object.keys(cache).forEach(function(k) {
+                                    var b = cache[k].bitmap;
+                                    if (b && b.isReady && !b.isReady()) log('B43 pending image '+k+' error='+Boolean(b.isError && b.isError()));
+                                });
+                            }
+                        }, 1200);
+                        return result;
+                    };
+                    p.create._rpg43 = true;
+                    log('Build 43 save diagnostics active');
+                }
+                window.addEventListener('load', installSaveRecovery, true);
+                setInterval(installSaveRecovery, 250);
                 function installTransitionRecovery() {
                     if (!window.Game_Interpreter || !window.SceneManager || !window.Graphics) return;
                     var proto = Game_Interpreter.prototype;
