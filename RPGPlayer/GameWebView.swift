@@ -339,6 +339,15 @@ struct GameWebView: UIViewRepresentable {
                     if (window.WebAudio && WebAudio._context && WebAudio._context.state !== 'running') window.rpgResumeAudio();
                     var spec = keyCodes[key]; if (!spec || !window.Input) return true;
                     var scene = window.SceneManager && SceneManager._scene;
+                    if (key === 'escape' && scene && window.Scene_File && scene instanceof Scene_File && scene._rpg44CreatedAt && !SceneManager.isSceneChanging()) {
+                        if (scene._fileCommandWindow && scene._fileCommandWindow.active && scene.onCommandCancelCustom) {
+                            scene.onCommandCancelCustom();
+                        } else if (scene.onSmartCancel) {
+                            scene.onSmartCancel();
+                        } else { scene.popScene(); }
+                        log('B44 direct file cancel');
+                        return true;
+                    }
                     var nameWindow = scene && scene.children && scene.children.find(function(w){
                         return window.Window_NEKeyboard && w instanceof Window_NEKeyboard && w.openness > 0 && !w._closing;
                     });
@@ -658,46 +667,41 @@ struct GameWebView: UIViewRepresentable {
                     }
                     window.addEventListener('blur',reset);
                     document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
-                    log('Build 43 background recovery + active-page hotspots');
+                    log('Build 44 background recovery + active-page hotspots');
                 }
                 // Build 42: preserve event progression and diagnose stalled transitions.
                 // Build 43: keep native save slots and diagnose scene readiness.
                 function installSaveRecovery() {
                     if (!window.Scene_File || !window.DataManager || !window.StorageManager) return;
                     var p = Scene_File.prototype;
-                    if (p.create._rpg43) return;
+                    if (!p.createCommandWindow || p.create._rpg44) return;
                     var create = p.create;
                     p.create = function() {
-                        var result = create.apply(this, arguments);
-                        var scene = this;
+                        var preload = DataManager.loadAllSavefileImages;
+                        var result;
+                        this._rpg44CreatedAt = Date.now();
                         try {
-                            var info = DataManager.loadGlobalInfo() || [];
+                            DataManager.loadAllSavefileImages = function(){ log('B44 skipped unused save portraits'); };
+                            result = create.apply(this, arguments);
+                        } finally { DataManager.loadAllSavefileImages = preload; }
+                        try {
                             var slots = [];
-                            for (var i = 1; i <= DataManager.maxSavefiles(); i++) {
-                                if (StorageManager.exists(i)) slots.push(i + ':' + (info[i] ? 'metadata' : 'no metadata'));
-                            }
-                            log('B43 existing slots '+JSON.stringify(slots));
-                        } catch(e) { log('B43 storage check '+String(e)); }
-                        setTimeout(function() {
-                            if (SceneManager._scene !== scene || !scene._listWindow) return;
-                            var w = scene._listWindow;
-                            log('B43 file scene '+JSON.stringify({active:scene.isActive(),visible:w.visible,open:w.openness,items:w.maxItems(),width:w.width,height:w.height}));
-                            if (scene.isActive() && !SceneManager.isSceneChanging() && !(scene._fileCommandWindow && scene._fileCommandWindow.active)) {
-                                w.show(); w.open(); w.refresh(); w.activate();
-                                log('B43 refreshed original save list');
-                            }
-                            if (!scene.isActive() && window.ImageManager && ImageManager._imageCache) {
-                                var cache = ImageManager._imageCache._items || {};
-                                Object.keys(cache).forEach(function(k) {
-                                    var b = cache[k].bitmap;
-                                    if (b && b.isReady && !b.isReady()) log('B43 pending image '+k+' error='+Boolean(b.isError && b.isError()));
-                                });
-                            }
-                        }, 1200);
+                            for (var i=1;i<=DataManager.maxSavefiles();i++) if(StorageManager.exists(i)) slots.push(i);
+                            log('B44 existing slots '+JSON.stringify(slots));
+                        } catch(e){log('B44 storage '+String(e));}
                         return result;
                     };
-                    p.create._rpg43 = true;
-                    log('Build 43 save diagnostics active');
+                    p.create._rpg44 = true;
+                    var ready = p.isReady;
+                    p.isReady = function(){
+                        if (ready.apply(this,arguments)) return true;
+                        if (this._rpg44CreatedAt && Date.now()-this._rpg44CreatedAt>2500 && this._listWindow && this._helpWindow && this._fileCommandWindow) {
+                            if (!this._rpg44ReadyLogged) { this._rpg44ReadyLogged=true; log('B44 file scene released from image readiness wait'); }
+                            return true;
+                        }
+                        return false;
+                    };
+                    log('Build 44 custom file scene recovery active');
                 }
                 window.addEventListener('load', installSaveRecovery, true);
                 setInterval(installSaveRecovery, 250);
