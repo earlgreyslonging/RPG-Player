@@ -1,5 +1,13 @@
 # RPG Player playtest report
 
+## 2026-12-06 — Build 51
+
+Episode 8.5 uses Hit Engine's six-slot password HUD inside `Scene_Map`. Build 50's number-window handling did not apply to that HUD. Its image atlas also stores the visible digits in a custom order.
+
+Build 51 routes directional, numeric, Back, and OK input to the original Hit Engine HUD. A typed digit selects its matching visible row and advances the cursor. Back and Backspace move to the previous slot. The HUD retains control over validation, audio feedback, and release of the event wait. The bridge applies only to the six-slot password using the episode's digit atlas.
+
+The headless Chromium test used the original plugin and encrypted atlas with synthetic codes. It passed controller direction, Back, physical digit entry, the iPhone keyboard text-sync bridge, correct and incorrect submission, and keyboard typing outside the puzzle. Native iPhone verification is pending. No game assets, save data, or puzzle solution are included.
+
 ## 2026-12-06 — Build 49
 
 Build 48 failed the user's native iPhone test. The blank Load Data screen and inactive map transitions persisted. Windows gameplay remains the reference for game progression, while RPG Player must preserve its iPhone controls, offline import and play, and existing saves.

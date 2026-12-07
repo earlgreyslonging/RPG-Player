@@ -354,9 +354,103 @@ struct GameWebView: UIViewRepresentable {
                     ['keyCode','which'].forEach(function(prop){if(event[prop]!==spec[0])Object.defineProperty(event,prop,{get:function(){return spec[0];}});});
                     (document.activeElement || document.body || document).dispatchEvent(event);
                 }
+                var passcodeSession = null;
+                var passcodeHookInstalled = false;
+                // Hit Engine keeps the puzzle state private. Replay commands through its HUD.
+                // BPuzzle_2 in episode 8.5 displays these digits from top to bottom.
+                var passcodeRows = '08321';
+                function activePasscodeSession() {
+                    var session = passcodeSession;
+                    var sm = window.SceneManager;
+                    if (session && session.interpreter._waitMode === 'hitengine' &&
+                        sm && sm._scene && sm._scene._hitHud === session.hud &&
+                        !sm.isSceneChanging()) return session;
+                    return null;
+                }
+                function queuePasscodeKey(key) {
+                    var session = activePasscodeSession();
+                    if (!session) return false;
+                    var digit = /^(?:num)?([0-9])$/.exec(key);
+                    if (digit) {
+                        if (passcodeRows.indexOf(digit[1]) >= 0) session.keys.push(digit[1]);
+                        return true;
+                    }
+                    if (key === 'escape' || key === 'backspace') key = 'left';
+                    if (key === 'numenter') key = 'ok';
+                    if (!['left','right','up','down','ok'].includes(key)) return false;
+                    session.keys.push(key);
+                    return true;
+                }
+                function applyPasscodeKey(hud, original, key) {
+                    // The plugin polls Input synchronously. Restore the real input immediately
+                    // so the same press cannot reach a message window or map command.
+                    var repeated = Input.isRepeated, triggered = Input.isTriggered;
+                    function press(button) {
+                        Input.isRepeated = function(k){return k === button;};
+                        Input.isTriggered = function(k){return k === button;};
+                        original.call(hud);
+                    }
+                    try {
+                        var row = passcodeRows.indexOf(key);
+                        if (row < 0) { press(key); return; }
+                        var sprite = hud._sprites[hud._selectedSlot];
+                        if (!sprite || hud._maxValues !== passcodeRows.length) return;
+                        var current = Math.round(sprite._currentVisualY / hud._currentSlotSize);
+                        var steps = row - current;
+                        for (var i = 0; i < Math.abs(steps); i++) press(steps < 0 ? 'up' : 'down');
+                        press('right');
+                    } finally {
+                        Input.isRepeated = repeated;
+                        Input.isTriggered = triggered;
+                    }
+                }
+                function installPasscodeInput() {
+                    if (passcodeHookInstalled || !window.Game_Interpreter || !window.Scene_Map ||
+                        !Scene_Map.prototype.createHitHud) return;
+                    var prototype = Game_Interpreter.prototype, command = prototype.pluginCommand;
+                    var wrapped = function(name, args) {
+                        var result = command.apply(this, arguments);
+                        if (name !== 'Hit') return result;
+                        passcodeSession = null;
+                        var scene = SceneManager._scene, hud = scene && scene._hitHud;
+                        if (!hud || !args || args[0] !== 'Password' || Number(args[1]) !== 2 ||
+                            args.slice(2).filter(function(arg){return /^[0-9]+$/.test(arg);}).length !== 6 ||
+                            this._waitMode !== 'hitengine') return result;
+                        var update = hud.updatePuzzleInput;
+                        if (typeof update !== 'function') return result;
+                        passcodeSession = {hud:hud, interpreter:this, keys:[]};
+                        if (!update._rpgPasscode) {
+                            hud.updatePuzzleInput = function() {
+                                var session = passcodeSession;
+                                if (!session || session.hud !== this || !session.keys.length ||
+                                    session.interpreter._waitMode !== 'hitengine' ||
+                                    !this._bitmapReady || this._errorTimer > 0) {
+                                    return update.apply(this, arguments);
+                                }
+                                var key = session.keys.shift();
+                                applyPasscodeKey(this, update, key);
+                                if (key === 'ok') passcodeSession = null;
+                            };
+                            hud.updatePuzzleInput._rpgPasscode = true;
+                        }
+                        log('Episode 8.5 passcode input active');
+                        return result;
+                    };
+                    prototype.pluginCommand = wrapped;
+                    passcodeHookInstalled = true;
+                }
+                document.addEventListener('keydown', function(e) {
+                    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing ||
+                        (e.target && e.target.closest && e.target.closest('input,textarea,[contenteditable=true]'))) return;
+                    var key = {Backspace:'backspace',Escape:'escape',Enter:'ok',ArrowUp:'up',
+                        ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[e.key] || e.key || '';
+                    if (!/^[0-9]$/.test(key) && key === e.key) return;
+                    if (queuePasscodeKey(key)) { e.preventDefault(); e.stopImmediatePropagation(); }
+                }, true);
                 function handleSpecialPress(key) {
                     if (window.WebAudio && WebAudio._context && WebAudio._context.state !== 'running') window.rpgResumeAudio();
                     var spec = keyCodes[key]; if (!spec || !window.Input) return true;
+                    if (queuePasscodeKey(key)) return true;
                     var scene = window.SceneManager && SceneManager._scene;
                     var nameWindow = scene && scene.children && scene.children.find(function(w){
                         return window.Window_NEKeyboard && w instanceof Window_NEKeyboard && w.openness > 0 && !w._closing;
@@ -557,6 +651,16 @@ struct GameWebView: UIViewRepresentable {
                 window.rpgKeyboardSync = function(text){
                     var old = Array.from(keyboardPrevious), next = Array.from(text), prefix = 0;
                     while(prefix < old.length && prefix < next.length && old[prefix] === next[prefix]) prefix++;
+                    if (activePasscodeSession()) {
+                        var oldDigits = keyboardPrevious.replace(/[^08321]/g, '');
+                        var digits = text.replace(/[^08321]/g, '');
+                        var shared = 0;
+                        while (shared < oldDigits.length && shared < digits.length && oldDigits[shared] === digits[shared]) shared++;
+                        for (var j=oldDigits.length; j>shared; j--) queuePasscodeKey('backspace');
+                        Array.from(digits.slice(shared)).forEach(queuePasscodeKey);
+                        keyboardPrevious=text;
+                        return;
+                    }
                     var scene = window.SceneManager && SceneManager._scene, edit = scene && scene._editWindow;
                     var el = document.activeElement;
                     for(var i=old.length; i>prefix; i--){
@@ -575,6 +679,10 @@ struct GameWebView: UIViewRepresentable {
                     keyboardPrevious=text;
                 };
                 window.rpgType = function(text) {
+                    if (activePasscodeSession()) {
+                        Array.from(text.replace(/[^08321]/g, '')).forEach(queuePasscodeKey);
+                        return;
+                    }
                     var scene = window.SceneManager && SceneManager._scene;
                     var edit = scene && scene._editWindow;
                     if (edit && typeof edit.add === 'function') {
@@ -778,6 +886,7 @@ struct GameWebView: UIViewRepresentable {
                     }
                 }, 1000);
                 function installInput() {
+                    installPasscodeInput();
                     installDesktopTouch();
                     installMapClick();
                     if(!window.Input || !Input.update || Input.update._rpgFrameInput)return;
