@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var showImporter = false
     @State private var showKeyboard = false
     @State private var keyboardText = ""
+    @State private var keyboardOverlap: CGFloat = 0
     @FocusState private var keyboardFocused: Bool
     @State private var selectedGame: RPGGame?
     @State private var gameToDelete: RPGGame?
@@ -83,6 +84,9 @@ struct ContentView: View {
         }
     }
     private func closePlayer() {
+        showKeyboard = false
+        keyboardFocused = false
+        keyboardOverlap = 0
         selectedGame = nil
         detailGame = nil
         launchPhase = 0
@@ -214,8 +218,7 @@ struct ContentView: View {
     }
 
     private func sendKeyboardText() {
-        NotificationCenter.default.post(name: Notification.Name("RPGKeyboardText"), object: keyboardText)
-        keyboardText = ""
+        
         keyboardFocused = false
         showKeyboard = false
     }
@@ -482,7 +485,7 @@ struct ContentView: View {
                 .ignoresSafeArea()
 
                 ControllerOverlay(profile: game.name)
-                .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RPGShowKeyboard"))) { _ in showKeyboard.toggle(); keyboardFocused = showKeyboard }
+                .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RPGShowKeyboard"))) { _ in if showKeyboard { sendKeyboardText() } else { keyboardText = ""; showKeyboard = true; keyboardFocused = true } }
                 .overlay(alignment: .bottom) {
                     if showKeyboard {
                         VStack(spacing: 8) {
@@ -491,8 +494,11 @@ struct ContentView: View {
                                     .textFieldStyle(.roundedBorder)
                                     .focused($keyboardFocused)
                                     .autocorrectionDisabled()
+                                    .onChange(of: keyboardText) { value in
+                                        NotificationCenter.default.post(name: Notification.Name("RPGKeyboardSync"), object: value)
+                                    }
                                     .onSubmit { sendKeyboardText() }
-                                Button("Send") { sendKeyboardText() }
+                                Button("Done") { sendKeyboardText() }
                                 Button("Hide") { keyboardFocused = false; showKeyboard = false }
                             }
                             HStack {
@@ -505,7 +511,11 @@ struct ContentView: View {
                                 gameKey("⌫", "backspace")
                             }
                         }.padding(10).background(Color.black).foregroundStyle(gold)
-                        .onAppear { keyboardFocused = true }
+                        .padding(.bottom, keyboardOverlap)
+                        .onAppear {
+                            NotificationCenter.default.post(name: Notification.Name("RPGKeyboardBegin"), object: nil)
+                            keyboardFocused = true
+                        }
                     }
                 }
 
@@ -535,6 +545,13 @@ struct ContentView: View {
                 }
                 .padding()
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                      let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap({ $0.windows }).first(where: { $0.isKeyWindow }) else { return }
+                let local = window.convert(frame, from: window.screen.coordinateSpace)
+                keyboardOverlap = max(0, window.bounds.intersection(local).height)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardOverlap = 0 }
     }
 }
 

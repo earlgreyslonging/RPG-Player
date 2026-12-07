@@ -550,6 +550,28 @@ struct GameWebView: UIViewRepresentable {
                 document.addEventListener('visibilitychange',function(){if(document.hidden)clearVirtualKeys();});
                 window.addEventListener('blur',clearVirtualKeys);
                 window.rpgPress=function(key){window.rpgControl(key,'tap');};
+                var keyboardPrevious = '';
+                window.rpgKeyboardBegin = function(){ keyboardPrevious = ''; };
+                window.rpgKeyboardSync = function(text){
+                    var old = Array.from(keyboardPrevious), next = Array.from(text), prefix = 0;
+                    while(prefix < old.length && prefix < next.length && old[prefix] === next[prefix]) prefix++;
+                    var scene = window.SceneManager && SceneManager._scene, edit = scene && scene._editWindow;
+                    var el = document.activeElement;
+                    for(var i=old.length; i>prefix; i--){
+                        if(edit && typeof edit.back === 'function') edit.back();
+                        else if(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) document.execCommand('delete',false,null);
+                        else { var spec=[8,'Backspace','Backspace']; emitKey('keydown',spec); emitKey('keyup',spec); }
+                    }
+                    var added=next.slice(prefix);
+                    if(edit && typeof edit.add === 'function') {
+                        added.forEach(function(ch){edit.add(ch);});
+                    } else if(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) {
+                        if(added.length) document.execCommand('insertText',false,added.join(''));
+                    } else {
+                        added.forEach(function(ch){var spec=[ch.toUpperCase().charCodeAt(0),ch,''];emitKey('keydown',spec);emitKey('keypress',spec);emitKey('keyup',spec);});
+                    }
+                    keyboardPrevious=text;
+                };
                 window.rpgType = function(text) {
                     var scene = window.SceneManager && SceneManager._scene;
                     var edit = scene && scene._editWindow;
@@ -854,6 +876,8 @@ struct GameWebView: UIViewRepresentable {
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.copyDiagnostics), name: Notification.Name("RPGCopyDiagnostics"), object: nil)
 
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.gameInput(_:)), name: Notification.Name("RPGGameInput"), object: nil)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.keyboardBegin), name: Notification.Name("RPGKeyboardBegin"), object: nil)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.keyboardSync(_:)), name: Notification.Name("RPGKeyboardSync"), object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.keyboardText(_:)), name: Notification.Name("RPGKeyboardText"), object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.resumeGameAudio), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.recoverLocalServer), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -1091,6 +1115,17 @@ struct GameWebView: UIViewRepresentable {
                   let data = try? JSONEncoder().encode([key,phase]),
                   let literal = String(data:data,encoding:.utf8) else { return }
             webView?.evaluateJavaScript("window.rpgControl && window.rpgControl.apply(null," + literal + ")", completionHandler:nil)
+        }
+
+        @objc func keyboardBegin() {
+            webView?.evaluateJavaScript("window.rpgKeyboardBegin && window.rpgKeyboardBegin()", completionHandler: nil)
+        }
+
+        @objc func keyboardSync(_ notification: Notification) {
+            guard let value = notification.object as? String,
+                  let data = try? JSONEncoder().encode(value),
+                  let literal = String(data: data, encoding: .utf8) else { return }
+            webView?.evaluateJavaScript("window.rpgKeyboardSync && window.rpgKeyboardSync(" + literal + ")", completionHandler: nil)
         }
 
         @objc func keyboardText(_ notification: Notification) {
