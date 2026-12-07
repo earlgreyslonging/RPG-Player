@@ -225,7 +225,7 @@ struct GameWebView: UIViewRepresentable {
                     if(!window.WebAudio || !WebAudio.prototype._startPlaying || WebAudio.prototype._iosMediaOutput)return;
                     var p=WebAudio.prototype;
                     p._iosMediaOutput=true;
-                    var remove=p._removeNodes, seek=p.seek, fadeIn=p.fadeIn, fadeOut=p.fadeOut;
+                    var remove=p._removeNodes, seek=p.seek, fadeIn=p.fadeIn, fadeOut=p.fadeOut, stop=p.stop;
                     function wav(buffer){
                         var n=buffer.length,c=Math.min(buffer.numberOfChannels,2), bytes=n*c*2;
                         var data=new ArrayBuffer(44+bytes),v=new DataView(data);
@@ -243,7 +243,7 @@ struct GameWebView: UIViewRepresentable {
                     p._startPlaying=function(loop,offset){
                         this._removeEndTimer();this._removeNodes();
                         var b=this,a=new Audio(),url=wav(this._buffer);
-                        this._iosMedia=a;this._iosMediaURL=url;this._iosLoop=loop;
+                        this._iosMedia=a;this._iosMediaURL=url;this._iosLoop=loop;this._iosFadingOut=false;
                         a.preload='auto';a.src=url;a.volume=volume(this);a.playbackRate=this._pitch||1;
                         a.loop=!!loop && !this._loopStart && this._loopLength>=this._totalTime-0.05;
                         a.addEventListener('loadedmetadata',function(){if(b._iosMedia!==a)return;try{a.currentTime=Math.max(0,Math.min(offset||0,a.duration||0));}catch(e){}resume(b);},{once:true});
@@ -252,26 +252,28 @@ struct GameWebView: UIViewRepresentable {
                         mediaPlayers.add(this);resume(this);
                     };
                     p._removeNodes=function(){
-                        if(this._iosMedia){this._iosMedia.pause();this._iosMedia.removeAttribute('src');this._iosMedia.load();URL.revokeObjectURL(this._iosMediaURL);this._iosMedia=null;mediaPlayers.delete(this);}
+                        if(this._iosMedia){var a=this._iosMedia;this._iosMedia=null;mediaPlayers.delete(this);a.pause();a.removeAttribute('src');a.load();URL.revokeObjectURL(this._iosMediaURL);this._iosMediaURL=null;}
+                        this._iosFadingOut=false;
                         clearInterval(this._iosFade);remove.apply(this,arguments);
                     };
+                    p.stop=function(){this._autoPlay=false;return stop.apply(this,arguments);};
                     p.isPlaying=function(){return !!(this._iosMedia||this._sourceNode);};
                     p.seek=function(){return this._iosMedia?this._iosMedia.currentTime:seek.apply(this,arguments);};
                     ['volume','pitch'].forEach(function(k){var d=Object.getOwnPropertyDescriptor(p,k);if(!d)return;Object.defineProperty(p,k,{configurable:true,get:d.get,set:function(v){if(this._iosMedia){this['_'+k]=v;if(k==='volume')this._iosMedia.volume=volume(this);else this._iosMedia.playbackRate=v||1;}else d.set.call(this,v);}});});
-                    function fade(b,d,to){clearInterval(b._iosFade);var a=b._iosMedia,from=a.volume,start=Date.now();b._iosFade=setInterval(function(){if(b._iosMedia!==a){clearInterval(b._iosFade);return;}var t=Math.min(1,(Date.now()-start)/Math.max(1,d*1000));a.volume=from+(to-from)*t;if(t===1)clearInterval(b._iosFade);},40);}
-                    p.fadeIn=function(d){if(!this._iosMedia)return fadeIn.apply(this,arguments);this._iosMedia.volume=0;fade(this,d,volume(this));};
-                    p.fadeOut=function(d){if(!this._iosMedia)return fadeOut.apply(this,arguments);this._autoPlay=false;fade(this,d,0);};
-                    var master=WebAudio.setMasterVolume;if(master)WebAudio.setMasterVolume=function(){master.apply(this,arguments);mediaPlayers.forEach(function(b){b._iosMedia.volume=volume(b);});};
+                    function fade(b,d,to){clearInterval(b._iosFade);var a=b._iosMedia,from=a.volume,start=Date.now();b._iosFade=setInterval(function(){if(b._iosMedia!==a){clearInterval(b._iosFade);return;}var t=Math.min(1,(Date.now()-start)/Math.max(1,d*1000));a.volume=from+(to-from)*t;if(t===1){clearInterval(b._iosFade);if(b._iosFadingOut && to===0){log('Audio fade completed; stopping track');b.stop();}}},40);}
+                    p.fadeIn=function(d){if(!this._iosMedia)return fadeIn.apply(this,arguments);this._iosFadingOut=false;this._iosMedia.volume=0;fade(this,d,volume(this));};
+                    p.fadeOut=function(d){this._autoPlay=false;if(!this._iosMedia)return fadeOut.apply(this,arguments);this._iosFadingOut=true;fade(this,d,0);};
+                    var master=WebAudio.setMasterVolume;if(master)WebAudio.setMasterVolume=function(){master.apply(this,arguments);mediaPlayers.forEach(function(b){if(!b._iosFadingOut)b._iosMedia.volume=volume(b);});};
                     log('Independent media audio output active');
                 }
                 window.addEventListener('load',installMediaOutput,true);
                 setInterval(installMediaOutput,250);
-                document.addEventListener('visibilitychange',function(){mediaPlayers.forEach(function(b){if(document.hidden)b._iosMedia.pause();else b._iosMedia.play().catch(function(e){log('Media resume: '+e+' '+mediaContext());});});});
+                document.addEventListener('visibilitychange',function(){mediaPlayers.forEach(function(b){if(document.hidden)b._iosMedia.pause();else if(!b._iosFadingOut) b._iosMedia.play().catch(function(e){log('Media resume: '+e+' '+mediaContext());});});});
 
                 var audioRecoveryBusy = false;
                 window.rpgResumeAudio = function(force) {
                     if(document.hidden || audioRecoveryBusy) return;
-                    if(mediaPlayers.size){mediaPlayers.forEach(function(b){b._iosMedia.play().catch(function(e){log('Media recovery: '+e+' '+mediaContext());});});log('Media recovery tracks '+mediaPlayers.size);return;}
+                    if(mediaPlayers.size){mediaPlayers.forEach(function(b){if(!b._iosFadingOut)b._iosMedia.play().catch(function(e){log('Media recovery: '+e+' '+mediaContext());});});log('Media recovery tracks '+mediaPlayers.size);return;}
                     var wa=window.WebAudio, ctx=wa && wa._context;
                     if(!ctx) return;
                     audioRecoveryBusy=true;
